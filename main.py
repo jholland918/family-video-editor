@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QFileDialog, QMessageBox,
     QHBoxLayout, QVBoxLayout, QGridLayout, QListWidget, QListWidgetItem, QTimeEdit,
     QStackedWidget, QFrame, QProgressBar, QComboBox, QCheckBox, QTabBar, QSizePolicy, QToolTip,
+    QAbstractSpinBox, QStyle,
 )
 
 from filters import Filters
@@ -29,6 +30,7 @@ from workbench import Workbench
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
 FORMAT = "HH:mm:ss.zzz"
+SPEEDS = (1, 2, 3, 5, 7, 10, 15, 20)
 COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff", "Skip": "#ff947a",
           "Blur": "#78bcff", "Pixelate": "#e49ae8"}
 
@@ -202,7 +204,7 @@ class Window(QWidget):
         self.video = QVideoWidget()
         self.player.setVideoOutput(self.video)
         self.waiting_for_clear_frame = False
-        self.video.videoSink().videoFrameChanged.connect(self.check_scrub_frame, Qt.QueuedConnection)
+        self.video.videoSink().videoFrameChanged.connect(self.check_video_frame, Qt.QueuedConnection)
         self.screen = QStackedWidget()
         welcome = QLabel("Drop an MP4 here\n\nOr choose Open MP4 to start editing",
                          alignment=Qt.AlignCenter, objectName="welcome")
@@ -221,7 +223,15 @@ class Window(QWidget):
         self.frame_timer = QTimer(self, interval=40)
         self.frame_timer.timeout.connect(self.draw_effect)
         left.addWidget(self.screen, 1)
-        self.play = button("Play", self.toggle)
+        self.speed = 1
+        self.play = button("Play", self.play_button)
+        self.fast_forward = button("1\u00d7", self.cycle_speed, "fastForward")
+        self.fast_forward.setCheckable(True)
+        self.fast_forward.setFocusPolicy(Qt.ClickFocus)
+        self.fast_forward.setIcon(self.style().standardIcon(QStyle.SP_MediaSeekForward))
+        self.fast_forward.setAccessibleName("Fast forward")
+        rates = ", ".join(f"{rate}\u00d7" for rate in SPEEDS[1:])
+        self.fast_forward.setToolTip(f"Fast forward silently through {rates}, then normal. Use Left/Right to adjust.")
         self.clock = QLabel()
         self.back = button("Back to movie", self.original, "primary")
         self.back.hide()
@@ -231,7 +241,7 @@ class Window(QWidget):
         self.filtered.setFocusPolicy(Qt.NoFocus)
         self.filtered.setToolTip("Uncheck to compare with the original. Export always applies saved edits.")
         self.filtered.toggled.connect(lambda: self.apply_edits(self.track.position))
-        row(left, self.play, self.clock, None, self.mode, self.filtered, self.back)
+        row(left, self.play, self.fast_forward, self.clock, None, self.mode, self.filtered, self.back)
         self.track = Timeline()
         left.addWidget(self.track)
         self.undo_stack, self.redo_stack = [], []
@@ -265,8 +275,7 @@ class Window(QWidget):
         self.player.mediaStatusChanged.connect(self.media_status)
         self.player.positionChanged.connect(self.position)
         self.player.tracksChanged.connect(self.first_tracks)
-        self.player.playbackStateChanged.connect(
-            lambda _: self.play.setText("Pause" if self.player.isPlaying() else "Play"))
+        self.player.playbackStateChanged.connect(self.update_play_button)
         self.player.errorOccurred.connect(lambda _, msg: self.status.setText(msg))
 
         self.panel = QFrame(objectName="panel")
@@ -364,6 +373,14 @@ class Window(QWidget):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(callback)
 
+        self.speed_keys = []
+        for key, direction in [("Right", 1), ("Left", -1)]:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(lambda step=direction: self.step_speed(step))
+            self.speed_keys.append(shortcut)
+        QApplication.instance().focusChanged.connect(self.update_speed_keys)
+
         shortcuts = {
             "Ctrl+Z": self.undo.click, "Ctrl+Y": self.redo.click,
             "Ctrl+Shift+Z": self.redo.click, "F": self.filtered.click,
@@ -384,7 +401,7 @@ class Window(QWidget):
     def open_help(self, topic=None):
         self.loop.stop()
         if self.player.isPlaying():
-            self.player.pause()
+            self.pause_playback()
         show_help(self, topic)
 
     def keyPressEvent(self, event):
@@ -422,7 +439,7 @@ class Window(QWidget):
 
     def open_workbench(self):
         self.loop.stop()
-        self.player.pause()
+        self.pause_playback()
         try:
             dialog = Workbench(self, self.project, self.track.selection)
         except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -495,6 +512,7 @@ class Window(QWidget):
         self.load(Path(event.mimeData().urls()[0].toLocalFile()))
 
     def set_media_source(self, source):
+        self.set_speed(1)
         # Qt can emit positionChanged while holding the audio backend lock.
         # Let the caller apply edits once the new source is ready.
         self.changing_source = True
@@ -564,9 +582,16 @@ class Window(QWidget):
         size = image.size().scaled(self.effect_view.size(), Qt.KeepAspectRatio)
         self.effect_view.setPixmap(QPixmap.fromImage(small.scaled(size, Qt.IgnoreAspectRatio, mode)))
 
-    def check_scrub_frame(self):
-        if self.waiting_for_clear_frame and not self.changing_source:
+    def check_video_frame(self):
+        if self.changing_source:
+            return
+        if self.waiting_for_clear_frame:
             self.apply_edits(self.track.position)
+        elif self.speed > 1 and self.filtered.isChecked():
+            # At high speeds, short visual edits can fall between player clock updates.
+            frame_ms = self.video.videoSink().videoFrame().startTime() // 1000
+            if frame_ms >= self.track.position:
+                self.apply_edits(frame_ms)
 
     def apply_edits(self, ms):
         if not self.project:
@@ -579,7 +604,7 @@ class Window(QWidget):
             start, end = self.track.selection
             if start <= ms < end:
                 active.add("Mute")
-        muted = self.track.scrubbing or "Mute" in active or "Skip" in active
+        muted = self.speed > 1 or self.track.scrubbing or "Mute" in active or "Skip" in active
         if muted != self.audio_muted:
             self.audio.setMuted(muted)
             self.audio_muted = muted
@@ -595,7 +620,7 @@ class Window(QWidget):
             screen = self.video
         # A paused seek can update the clock before replacing the previous frame.
         # Keep a protected image covered until the decoder delivers a clear one.
-        if self.track.scrubbing or self.waiting_for_clear_frame:
+        if self.track.scrubbing or self.speed > 1 or self.waiting_for_clear_frame:
             self.waiting_for_clear_frame = False
             if enabled and screen is self.video:
                 frame_ms = self.video.videoSink().videoFrame().startTime() // 1000
@@ -631,17 +656,68 @@ class Window(QWidget):
             label = f"LOOP  /  {source}" + ("  /  MUTED" if muted else "")
         self.mode.setText(label)
 
+    def update_speed_keys(self, previous, current):
+        editing = isinstance(current, (QAbstractSpinBox, QComboBox, QTabBar))
+        for shortcut in self.speed_keys:
+            shortcut.setEnabled(not editing)
+
+    def update_play_button(self):
+        if self.speed > 1:
+            self.play.setText("Play 1\u00d7")
+        else:
+            self.play.setText("Pause" if self.player.isPlaying() else "Play")
+
+    def play_button(self):
+        if self.speed > 1:
+            self.set_speed(1)
+        else:
+            self.toggle()
+
+    def pause_playback(self):
+        self.player.pause()
+        self.set_speed(1)
+
+    def set_speed(self, speed):
+        if self.speed == speed:
+            return
+        self.speed = speed
+        if speed > 1:
+            self.apply_edits(self.player.position())
+        self.player.setPlaybackRate(speed)
+        if speed == 1:
+            self.apply_edits(self.player.position())
+        self.fast_forward.setChecked(speed > 1)
+        self.fast_forward.setText(f"{speed}\u00d7")
+        self.update_play_button()
+
+    def cycle_speed(self):
+        self.step_speed(1, wrap=True)
+        self.fast_forward.setChecked(self.speed > 1)
+
+    def step_speed(self, direction, wrap=False):
+        if not self.project or self.work or self.preview or self.track.scrubbing:
+            return
+        index = SPEEDS.index(self.speed) + direction
+        if wrap:
+            index %= len(SPEEDS)
+        elif not 0 <= index < len(SPEEDS):
+            return
+        self.loop.stop()
+        self.set_speed(SPEEDS[index])
+        if not self.player.isPlaying():
+            self.toggle()
+
     def toggle(self):
         if self.project and not self.work and not self.track.scrubbing:
             if self.loop.active:
                 self.loop.toggle_playback()
             elif self.player.isPlaying():
-                self.player.pause()
+                self.pause_playback()
             else:
                 if self.filtered.isChecked() and not self.preview:
                     for a, b in self.cuts:
                         if a <= self.track.position < b:
-                            self.seek(b)
+                            self.player.setPosition(b)
                             break
                 self.player.play()
 
@@ -649,18 +725,20 @@ class Window(QWidget):
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self.pending_seek is not None:
             ms, self.pending_seek = self.pending_seek, None
             self.player.setPosition(ms)
-        elif status == QMediaPlayer.MediaStatus.EndOfMedia and self.preview and self.reviewing:
-            # Switch sources after Qt finishes processing the end of the clip.
-            QTimer.singleShot(0, self, self.finish_review_preview)
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
+            # Leave the media backend callback before resetting speed or switching sources.
+            QTimer.singleShot(0, self, self.finish_playback)
 
-    def finish_review_preview(self):
-        if self.preview and self.reviewing and self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
-            self.original()
+    def finish_playback(self):
+        if self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
+            self.set_speed(1)
+            if self.preview and self.reviewing:
+                self.original()
 
     def begin_scrub(self):
         self.resume_scrub = self.player.isPlaying()
         self.loop.stop()
-        self.player.pause()
+        self.pause_playback()
         self.apply_edits(self.track.position)
 
     def end_scrub(self, ms):
@@ -671,9 +749,10 @@ class Window(QWidget):
 
     def seek(self, ms):
         if self.loop.active:
+            self.set_speed(1)
             self.loop.pause()
         else:
-            self.player.pause()
+            self.pause_playback()
         if self.player.mediaStatus() == QMediaPlayer.MediaStatus.LoadingMedia:
             self.pending_seek = ms
             self.position(ms)
@@ -724,7 +803,7 @@ class Window(QWidget):
         self.status.setText("Timing saved. Suggestion still pending review.")
 
     def new(self):
-        self.player.pause()
+        self.pause_playback()
         pos = self.pending_seek if self.pending_seek is not None else self.player.position()
         self.reset_selection(pos)
         self.wave.center(pos)
@@ -754,7 +833,7 @@ class Window(QWidget):
             self.review_bar.setEnabled(index >= 0)
             if index >= 0:
                 item = self.project.pending[index]
-                self.player.pause()
+                self.pause_playback()
                 self.shielded = item.visual
                 self.apply_edits(self.track.position)
                 self.visual_action.setVisible(item.visual)
@@ -868,7 +947,7 @@ class Window(QWidget):
 
     def record_feedback(self):
         self.loop.stop()
-        self.player.pause()
+        self.pause_playback()
         if self.reviewing:
             if self.items.currentRow() < 0:
                 return
@@ -949,7 +1028,7 @@ class Window(QWidget):
             self.loop.restart(proposed=False)
             return
         if self.project.pending[self.items.currentRow()].visual:
-            self.player.pause()
+            self.pause_playback()
             self.shielded = not self.shielded
             self.replay.setText("Show original" if self.shielded else "Hide original")
             self.apply_edits(self.track.position)
@@ -1018,7 +1097,7 @@ class Window(QWidget):
         self.export.setEnabled(bool(not active and self.project and self.project.edits))
 
     def render(self, target, span, project=None):
-        self.player.pause()
+        self.pause_playback()
         try:
             self.work = TemporaryDirectory(dir=target.parent if target else None,
                                            ignore_cleanup_errors=True)
@@ -1044,7 +1123,7 @@ class Window(QWidget):
 
     def configure_visual(self):
         self.loop.stop()
-        self.player.pause()
+        self.pause_playback()
         dialog = VisualDialog(self)
         if dialog.exec():
             self.start_visual(dialog.settings())
@@ -1052,7 +1131,7 @@ class Window(QWidget):
 
     def start_visual(self, settings):
         self.loop.stop()
-        self.player.pause()
+        self.pause_playback()
         self.visual_settings = settings
         try:
             hits = visual.cached_hits(self.project.source, settings["fps"])
@@ -1098,7 +1177,7 @@ class Window(QWidget):
 
     def start_scan(self, settings, reset=False):
         self.loop.stop()
-        self.player.pause()
+        self.pause_playback()
         self.settings = settings
         self.speech_model = settings.get("model", speech.MODEL)
         self.reset_review = reset
@@ -1262,6 +1341,7 @@ class Window(QWidget):
                 self.detail.setEnabled(False)
                 self.export.setEnabled(False)
                 self.back.show()
+                self.fast_forward.hide()
                 self.scan.setEnabled(False)
                 self.visual_button.setEnabled(False)
                 self.benchmark.setEnabled(False)
@@ -1296,6 +1376,7 @@ class Window(QWidget):
             self.benchmark.setEnabled(True)
             self.visual_button.setEnabled(True)
             self.back.hide()
+            self.fast_forward.show()
             self.filtered.show()
             if self.reviewing:
                 self.items.setFocus()

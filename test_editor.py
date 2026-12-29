@@ -955,3 +955,78 @@ def test_timeline_scrub(movie, monkeypatch):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_fast_forward(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt, QPoint
+    from PySide6.QtTest import QTest
+    from main import QApplication, Window
+    app = QApplication.instance() or QApplication([])
+    movie.save([Edit(1200, 2400, "Mute"), Edit(3000, 4500, "Blackout")])
+    window = Window()
+    window.show()
+    window.activateWindow()
+    player = window.player
+
+    def key(code):
+        QTest.keyClick(window.focusWidget() or window, code)
+        app.processEvents()
+
+    try:
+        window.load(movie.source)
+        for _ in range(100):
+            QTest.qWait(20)
+            if player.duration():
+                break
+        for rate in (2, 3, 5, 7, 10, 15, 20, 1):
+            window.fast_forward.click()
+            assert player.isPlaying() and player.playbackRate() == rate
+            assert window.audio.isMuted() == (rate > 1)
+            assert window.fast_forward.isChecked() == (rate > 1)
+        window.items.setFocus()
+        window.seek(0)
+        key(Qt.Key_Right)
+        key(Qt.Key_Right)
+        assert player.playbackRate() == 3
+        for rate in (5, 7, 10, 15, 20, 20):
+            key(Qt.Key_Right)
+            assert player.playbackRate() == rate
+        for rate in (15, 10, 7, 5, 3, 2):
+            key(Qt.Key_Left)
+            assert player.playbackRate() == rate
+        window.play.click()
+        assert player.isPlaying() and player.playbackRate() == 1
+        assert not window.audio.isMuted(), (player.position(), window.track.position, window.speed, window.mode.text())
+        window.fast_forward.click()
+        key(Qt.Key_Space)
+        assert not player.isPlaying() and player.playbackRate() == 1
+        window.start.setFocus()
+        key(Qt.Key_Right)
+        assert player.playbackRate() == 1 and not player.isPlaying()
+        window.seek(1500)
+        window.fast_forward.click()
+        window.play.click()
+        assert window.audio.isMuted()
+        window.seek(3200)
+        window.fast_forward.click()
+        assert window.screen.currentWidget() == window.black
+        window.filtered.click()
+        assert window.screen.currentWidget() == window.video
+        assert window.audio.isMuted()
+        QTest.mouseClick(window.track, Qt.LeftButton, pos=QPoint(40, 20))
+        assert player.isPlaying() and player.playbackRate() == 1
+        assert not window.audio.isMuted(), (player.position(), window.track.position, window.speed, window.mode.text())
+        window.fast_forward.click()
+        window.load(movie.source)
+        assert player.playbackRate() == 1 and not window.audio.isMuted()
+        window.seek(5700)
+        window.fast_forward.click()
+        for _ in range(100):
+            QTest.qWait(20)
+            if not player.isPlaying() and player.playbackRate() == 1:
+                break
+        assert player.playbackRate() == 1 and not window.audio.isMuted()
+    finally:
+        window.close()
+        app.processEvents()

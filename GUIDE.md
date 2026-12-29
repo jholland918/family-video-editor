@@ -135,6 +135,12 @@ In **Scan language**, open the **Subtitles** tab and choose an embedded text tra
 
 **Apply edits** is on by default. Press **F** to compare at the same position. **ORIGINAL** means you are watching the source. **FILTERED** means saved edits are active. Neither setting changes what gets exported.
 
+**Fast forward.** Click the double arrow beside Play to start a silent visual search. Each click cycles through **2×**, **3×**, **5×**, **7×**, **10×**, **15×**, **20×** and back to **1×**. The teal button shows your current search speed. The **Right** and **Left** arrow keys step up and down. Timestamp fields keep their normal arrow controls.
+
+Use **10×** through **20×** to find familiar scenes. Brief shots can be easy to miss. Slow down as you approach the scene.
+
+Click **Play 1×** to keep watching at normal speed, or press **Space** to pause and reset speed. Jumping on the upper timeline also resets speed. Fast forwarding exits Loop mode. Saved visual edits still follow **Apply edits**, and saved mutes still apply when you return to normal speed. Fast forward is available for the movie only. Playback speed has no effect on exports.
+
 **Normal playback** uses the player clock, so timing can vary slightly. The timeline always shows original movie times, even after a skip.
 
 **Rendered preview** uses the export filters and includes up to two seconds of context on either side. Select an edit and press **R**. If none is selected, the editor previews the last saved edit. Press **Esc** to return.
@@ -208,6 +214,8 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 **F1**  Open help. Use **Ctrl+F** inside help to search.
 
 **Space**  Play or pause. **F** toggles saved edits.
+
+**Right / Left**  Increase or decrease fast-forward speed. **Space** pauses and returns to 1×.
 
 **I**  Mark the start. **O** marks the end.
 
