@@ -1030,3 +1030,99 @@ def test_fast_forward(movie):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_flag_existing_edit_and_update_miss(movie, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+    from main import QApplication, Window, QMessageBox
+    from editor import Suggestion
+    import feedback
+    app = QApplication.instance() or QApplication([])
+    movie.save([Edit(500, 800, "Mute")])
+    monkeypatch.setattr(feedback.speech, "cached_words",
+                        lambda *args: [("before", 0, 250), ("test", 500, 800), ("far", 4800, 5000)])
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    window = Window()
+    window.show()
+    window.activateWindow()
+    form = window.missed
+    try:
+        window.load(movie.source)
+        QTest.qWait(100)
+        window.items.setCurrentRow(0)
+        assert form.isVisible() and form.phrase.isHidden()
+        form.check.click()
+        assert form.phrase.isVisible() and form.category.currentText() == "Language"
+        window.save.click()
+        assert warnings and not window.project.notes and not window.undo_stack
+        window.mask_words.click()
+        assert form.phrase.echoMode() == QLineEdit.Password
+        form.phrase.setFocus()
+        QTest.keyClicks(form.phrase, "some missed words")
+        assert window.track.selection == (500, 800) and window.action.currentText() == "Mute"
+        window.save.click()
+        saved = Project.open(movie.source)
+        assert len(saved.edits) == len(saved.notes) == 1
+        note = saved.feedback_for(saved.edits[0])
+        assert note["kind"] == "Missed" and note["context"] == "before test"
+        assert note["phrase"] == saved.edits[0].phrase == "some missed words"
+        assert not form.check.isChecked() and form.phrase.isHidden()
+        window.load(movie.source)
+        window.items.setCurrentRow(0)
+        assert form.check.isChecked() and form.phrase.text() == note["phrase"]
+        window.select(400, 900)
+        form.phrase.setText("updated")
+        window.save.click()
+        saved = Project.open(movie.source)
+        assert len(saved.edits) == len(saved.notes) == 1
+        assert saved.notes[0]["id"] == note["id"]
+        assert saved.notes[0]["start"] == 400 and saved.notes[0]["phrase"] == "updated"
+        window.items.setCurrentRow(0)
+        form.check.click()
+        window.save.click()
+        assert not window.project.notes and len(window.project.edits) == 1
+        window.undo.click()
+        assert window.project.notes == saved.notes
+        window.replace_queue([Suggestion("2000-2200:test", 1900, 2300, "test", "context")], set(), False)
+        window.approve.click()
+        window.items.setCurrentRow(1)
+        assert form.isHidden() and not form.check.isChecked()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_visual_missed_edit_and_legacy_link(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from main import QApplication, Window
+    from editor import atomic_json
+    import json
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    try:
+        window.load(movie.source)
+        window.select(2000, 2400)
+        window.action.setCurrentText("Blur")
+        window.missed.check.click()
+        assert window.missed.category.currentText() == "Nudity"
+        window.missed.category.setCurrentText("Violence")
+        window.save.click()
+        data = json.loads(movie.file.read_text(encoding="utf8"))
+        assert data["notes"][0]["category"] == data["notes"][0]["phrase"] == "Violence"
+        del data["edits"][0]["feedback_id"]
+        atomic_json(movie.file, data)
+        window.load(movie.source)
+        window.items.setCurrentRow(0)
+        assert window.missed.check.isChecked()
+        assert window.missed.category.currentText() == "Violence"
+        window.save.click()
+        assert len(window.project.notes) == 1
+        window.items.setCurrentRow(0)
+        window.remove.click()
+        assert not window.project.edits and not window.project.notes
+    finally:
+        window.close()
+        app.processEvents()

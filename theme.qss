@@ -6,7 +6,7 @@ QLabel#accent { color: #61ddc2; font-weight: 600; }
 QLabel#welcome { background: #080c12; font-size: 13pt; border: 1px dashed #44546b; border-radius: 12px; }
 QPushButton, QTimeEdit, QDoubleSpinBox, QComboBox { padding: 9px 13px; border: 1px solid #354256; border-radius: 7px; background: #243044; }
 QPushButton:hover, QListWidget::item:hover { background: #35455c; }
-#reviewBar { background: transparent; }
+#missedDetection, #missedDetection QCheckBox, #reviewBar { background: transparent; }
 QPushButton[reviewKey="true"] { padding: 9px 7px 9px 34px; }
 QLabel#keycap { background: #182234; border: 1px solid #52617a; border-radius: 4px; color: #e5ecf6; font-weight: 600; }
 QPushButton#primary QLabel#keycap { background: #acf1e3; border-color: #37b39c; color: #0e2425; }

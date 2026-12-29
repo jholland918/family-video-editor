@@ -188,7 +188,11 @@ Exports use the first video and first audio track. They exclude alternate tracks
 
 ## Record missed detections
 
-**When you hear a missed word**, choose **+ New edit** in Edits, select the exact range and click **Report missed detection**. Enter the spoken phrase, check the category, context and action, then confirm. This adds a saved edit and a project example. Undo reverses both. For visual misses choose the appropriate category.
+1. In **Edits**, click **+ New edit** or select an existing manual edit. Set the timing and choose an action.
+2. Check **Missed by automatic scan**. For **Mute**, enter the missed word or phrase. **Mask words** hides your typing. For visual edits, check the category and optionally enter a label. **Skip** can be used for language or visual misses.
+3. Click **Add edit** or **Update edit**. The editor saves the edit and one missed example together. It includes nearby dialogue when a cached transcript is available. **Undo** reverses both changes.
+
+Updating a flagged edit updates its example. To keep the edit and remove its missed example, uncheck the box and click **Update edit**. Removing a flagged edit also removes its linked example from the project. A reference already saved in Workbench remains independent.
 
 **Approve** saves the edit and records a Workbench example. If you changed Start or End using the fields, shortcuts or waveform, the example is a **Timing correction** with the exact times you approved. Keeping or restoring the suggested times records **Confirmed**. For unchanged speech suggestions, the example uses the timing before automatic padding. Check machine-generated labels and boundaries, especially for subtitle matches. An approval never marks a passage as thoroughly reviewed.
 

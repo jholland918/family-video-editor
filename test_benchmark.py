@@ -131,9 +131,7 @@ def test_feedback_and_undo(movie, monkeypatch):
     window.load(movie.source)
 
     def submit(dialog):
-        if dialog.report:
-            dialog.phrase.setText("test")
-        elif dialog.rejecting:
+        if dialog.rejecting:
             assert [dialog.kind.itemText(i) for i in range(dialog.kind.count())] == [
                 "No reason", "False alarm", "Intentional exception"]
             assert dialog.phrase.isHidden()
@@ -146,7 +144,9 @@ def test_feedback_and_undo(movie, monkeypatch):
     try:
         window.select(100, 500)
         assert window.review_bar.isHidden()
-        window.feedback.click()
+        window.missed.check.click()
+        window.missed.phrase.setText("test")
+        window.save.click()
         assert window.project.notes[0]["kind"] == "Missed"
         assert window.project.edits == [Edit(100, 500, "Mute")]
         window.undo.click()
@@ -154,10 +154,10 @@ def test_feedback_and_undo(movie, monkeypatch):
         window.redo.click()
         window.replace_queue([Suggestion("1500-1800:test", 1400, 1900, "test", "context"),
                               Suggestion("2200-2300:test", 2100, 2400, "test", "context")], set(), False)
-        assert window.feedback.isHidden() and not window.review_bar.isHidden()
+        assert window.missed.isHidden() and not window.review_bar.isHidden()
         window.reject.click()
         window.approve.click()
-        assert window.review_bar.isHidden() and not window.feedback.isHidden()
+        assert window.review_bar.isHidden() and not window.missed.isHidden()
         notes = Project.open(movie.source).notes
         assert [e["kind"] for e in notes] == ["Missed", "False alarm", "Confirmed"]
         assert notes[-1]["start"] == 2200

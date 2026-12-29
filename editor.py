@@ -15,6 +15,7 @@ class Edit:
     end: int
     action: str
     phrase: str = field(default="", compare=False)
+    feedback_id: str = field(default="", compare=False)
 
     def validate(self, duration, audio):
         if (type(self.start) is not int or type(self.end) is not int
@@ -109,9 +110,8 @@ class Project:
                 edit = Edit(**item)
                 edit.validate(duration, project.audio)
                 project.edits.append(edit)
-            # Older projects stored words only in approval and missed-detection notes.
-            if any("phrase" not in item for item in data["edits"]):
-                project.recover_phrases(data["edits"])
+            if any("feedback_id" not in item or "phrase" not in item for item in data["edits"]):
+                project.recover_feedback(data["edits"])
             project.reviewed = set(data.get("reviewed", []))
             for item in data.get("pending", []):
                 if item.get("original_times") is not None:
@@ -121,22 +121,34 @@ class Project:
                 project.pending.append(suggestion)
         return project
 
-    def recover_phrases(self, saved_edits):
+    def recover_feedback(self, saved_edits):
+        """Link older project examples only when the match is unambiguous."""
         matches = [[] for edit in self.edits]
         for note in self.notes:
-            if (note.get("category") != "Language" or not note.get("phrase")
-                    or note.get("kind") not in ("Confirmed", "Timing correction", "Missed")):
+            if note.get("kind") not in ("Confirmed", "Timing correction", "Missed"):
                 continue
-            # Confirmed notes may omit the automatic padding around the word.
+            language = note["category"] == "Language"
+            actions = ("Mute", "Skip") if language else VISUAL_ACTIONS
             a, b = note["start"], note["end"]
+            # Confirmed speech examples can exclude the automatic mute padding.
+            padded = language and note["kind"] == "Confirmed"
             candidates = [i for i, edit in enumerate(self.edits)
-                          if edit.action in ("Mute", "Skip") and edit.start <= a < b <= edit.end
-                          and (note["kind"] == "Confirmed" or (edit.start, edit.end) == (a, b))]
+                          if edit.action in actions and edit.start <= a < b <= edit.end
+                          and (padded or (edit.start, edit.end) == (a, b))]
             if len(candidates) == 1:
-                matches[candidates[0]].append(note["phrase"])
-        for i, phrases in enumerate(matches):
-            if len(phrases) == 1 and "phrase" not in saved_edits[i]:
-                self.edits[i] = replace(self.edits[i], phrase=phrases[0])
+                matches[candidates[0]].append(note)
+        for i, notes in enumerate(matches):
+            if len(notes) != 1:
+                continue
+            note = notes[0]
+            edit = self.edits[i]
+            phrase = note["phrase"] if note["category"] == "Language" else ""
+            self.edits[i] = replace(edit, phrase=saved_edits[i].get("phrase", phrase),
+                                    feedback_id=saved_edits[i].get("feedback_id", note["id"]))
+
+    def feedback_for(self, edit):
+        if edit and edit.feedback_id:
+            return next((n for n in self.notes if n["id"] == edit.feedback_id), None)
 
     def save(self, edits, pending=None, reviewed=None, notes=None):
         notes = self.notes if notes is None else notes

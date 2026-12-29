@@ -25,7 +25,7 @@ from waveform import Waveform
 from mute_loop import MuteLoop
 import captions
 import benchmark as bench
-from feedback import EventDialog, surrounding
+from feedback import EventDialog, MissedDetection
 from workbench import Workbench
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
@@ -306,7 +306,7 @@ class Window(QWidget):
         self.proposed = review_button("W", "Proposed", self.play_proposal)
         self.proposed.setToolTip("Play proposed edit (W). Render a one-time preview (R).")
         self.approve = review_button("A", "Approve", self.commit, "primary")
-        self.reject = review_button("D", "Reject", self.record_feedback)
+        self.reject = review_button("D", "Reject", self.reject_suggestion)
         self.reject.setToolTip("Choose a reason or reject without feedback (D)")
         reason_key = QShortcut(QKeySequence("Shift+D"), self.reject)
         reason_key.setAutoRepeat(False)
@@ -341,11 +341,11 @@ class Window(QWidget):
         self.visual_action.addItems(VISUAL_ACTIONS)
         self.visual_action.hide()
         right.addWidget(self.visual_action)
+        self.missed = MissedDetection(self.action, self.mask_words)
+        right.addWidget(self.missed)
         self.save = button("Add edit", self.commit, "primary")
         self.remove = button("Remove", lambda: self.persist(None))
         row(right, self.remove, self.save)
-        self.feedback = button("Report missed detection", self.record_feedback)
-        right.addWidget(self.feedback)
         self.review = button("Preview saved edit", self.preview_edit)
         right.addWidget(self.review)
 
@@ -852,12 +852,13 @@ class Window(QWidget):
         self.review.setEnabled(bool(self.project.edits))
         self.review.setText("Preview selected edit" if index >= 0 else "Preview last saved edit")
         self.save.setText("Update edit" if index >= 0 else "Add edit")
-        if index >= 0:
-            e = self.project.edits[index]
+        e = self.project.edits[index] if index >= 0 else None
+        if e:
             self.select(e.start, e.end)
             self.action.setCurrentText(e.action)
             self.seek(e.start)
             self.wave.center(e.start)
+        self.missed.reset(self.project.feedback_for(e))
 
     def refresh(self, index=0):
         self.loop.stop()
@@ -877,7 +878,8 @@ class Window(QWidget):
         self.tabs.setTabEnabled(1, bool(pending))
         self.export.setEnabled(bool(self.project.edits))
         self.review_bar.setVisible(self.reviewing)
-        for control in (self.save, self.remove, self.feedback, self.review):
+        self.missed.hide()
+        for control in (self.save, self.remove, self.review):
             control.setVisible(not self.reviewing)
         self.action.setVisible(not self.reviewing)
         self.add.setVisible(not self.reviewing)
@@ -945,33 +947,15 @@ class Window(QWidget):
         return bench.event(a, b, proposal.phrase, kind,
                            "Nudity" if proposal.visual else "Language", proposal.context)
 
-    def record_feedback(self):
+    def reject_suggestion(self):
         self.loop.stop()
         self.pause_playback()
-        if self.reviewing:
-            if self.items.currentRow() < 0:
-                return
-            dialog = EventDialog(self, self.project, self.proposal_note("False alarm"), rejecting=True,
-                                 masked=self.mask_words.isChecked())
-            if dialog.exec():
-                self.decide(False, dialog.record)
-        else:
-            a, b = self.track.selection
-            category = "Language" if self.action.currentText() == "Mute" else "Nudity"
-            context = surrounding(self.project, a, b, self.speech_model)
-            item = bench.event(a, b, "", "Missed", category, context)
-            dialog = EventDialog(self, self.project, item, report=True, masked=self.mask_words.isChecked())
-            dialog.action.setCurrentText(self.action.currentText())
-            if dialog.exec():
-                try:
-                    self.save_change([*self.project.edits, dialog.edit], None, None,
-                                     [*self.project.notes, dialog.record])
-                except (ValueError, OSError) as exc:
-                    QMessageBox.warning(self, "Cannot save example", str(exc))
-                else:
-                    self.last_edit = dialog.edit
-                    self.refresh()
-                    self.status.setText("Miss recorded and edit added. Check the example in Workbench.")
+        if self.items.currentRow() < 0:
+            return
+        dialog = EventDialog(self, self.project, self.proposal_note("False alarm"), rejecting=True,
+                             masked=self.mask_words.isChecked())
+        if dialog.exec():
+            self.decide(False, dialog.record)
         dialog.deleteLater()
 
     def decide(self, approve, note=None):
@@ -983,8 +967,8 @@ class Window(QWidget):
         proposal = remaining.pop(index)
         edits = self.project.edits.copy()
         if approve:
-            edits.append(self.proposal_edit())
             note = self.proposal_note("Confirmed")
+            edits.append(replace(self.proposal_edit(), feedback_id=note["id"]))
         notes = [*self.project.notes, note] if note else self.project.notes
         try:
             self.save_change(edits, remaining, self.project.reviewed | {proposal.key}, notes)
@@ -1008,20 +992,36 @@ class Window(QWidget):
     def persist(self, edit):
         edits = self.project.edits.copy()
         index = self.items.currentRow()
-        if index >= 0:
-            previous = edits.pop(index)
-            if edit:
-                edit = replace(edit, phrase=previous.phrase)
-        if edit:
-            edits.append(edit)
+        previous = edits.pop(index) if index >= 0 else None
+        note = self.project.feedback_for(previous)
+        notes = self.project.notes.copy()
+        missed = note is not None and note["kind"] == "Missed"
+        recorded = edit is not None and self.missed.check.isChecked()
         try:
-            self.save_change(edits)
+            if edit:
+                edit.validate(self.project.duration, self.project.audio)
+            if recorded:
+                record = self.missed.example(self.project, edit, self.speech_model, note)
+                if missed:
+                    notes[notes.index(note)] = record
+                else:
+                    notes.append(record)
+                phrase = record["phrase"] if record["category"] == "Language" else ""
+                edit = replace(edit, phrase=phrase, feedback_id=record["id"])
+            elif missed:
+                notes.remove(note)
+            elif edit and previous:
+                edit = replace(edit, phrase=previous.phrase, feedback_id=previous.feedback_id)
+            if edit:
+                edits.append(edit)
+            self.save_change(edits, None, None, notes)
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Cannot save edit", str(exc))
             return
         self.refresh()
         self.last_edit = edit
-        self.status.setText(f"Saved  ·  {self.project.file.name}")
+        self.status.setText("Edit and missed example saved. Review it in Workbench." if recorded
+                            else f"Saved  \u00b7  {self.project.file.name}")
 
     def replay_dialogue(self):
         if self.loop.active:
