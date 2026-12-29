@@ -5,6 +5,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "av>=14,<17",
     "faster-whisper>=1.2.1",
+    "nudenet>=3.4.2,<4",
     "PySide6-Addons>=6.8,<7",
 ]
 

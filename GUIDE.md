@@ -14,11 +14,13 @@
 
 **Returning to a project?** Open the original MP4. The editor loads saved changes and pending suggestions from the matching project file.
 
-## Mute, blackout or skip
+## Choose an edit
 
 **Mute** silences everything in the selected interval, including music and background sound. The picture continues. Mutes appear in teal on the timeline.
 
 **Blackout** hides the picture and keeps the sound. It appears in purple. To hide both while keeping the movie the same length, add a mute and a blackout with the same start and end times.
+
+**Blur** softens the whole picture. **Pixelate** divides it into large blocks. Both keep audio and timing. Live playback approximates these effects. Use the rendered preview to judge the result. Choose Blackout or Skip if the picture needs to be fully hidden.
 
 **Skip** removes picture and sound together. It appears in coral. Filtered playback jumps over the scene. The exported movie is shorter. Overlapping skips merge.
 
@@ -44,9 +46,22 @@ The upper timeline covers the whole movie. The lower waveform shows a short sect
 3. Choose **Save and scan**. The editor searches English dialogue on the first audio track. You can cancel a running scan and keep the previous review queue.
 4. Open **Review** to check the matches. A suggestion only changes normal playback and export after you approve it.
 
-**What gets matched?** The scan ignores case and punctuation, matches whole words and prefers the longest phrase starting at the same word. Add variants separately. Overlapping voices and music can lead to missed words. Visual scenes require manual edits.
+**What gets matched?** The scan ignores case and punctuation, matches whole words and prefers the longest phrase starting at the same word. Add variants separately. Overlapping voices and music can lead to missed words. For possible nudity, use Scan visuals.
 
 **How long does it take?** A first scan can take a while. Whisper runs locally and downloads its model if missing. The NVIDIA option tries a compatible GPU and falls back to the CPU. Rescans reuse the transcript when the movie and model match.
+
+## Scan visuals
+
+1. Open a movie and click **Scan visuals**. Start with two frames per second, a minimum score of 60% and 500 ms extra on each side. Choose **Start scan**.
+2. In **Review**, select a purple visual suggestion. Its picture starts hidden. **Show original scene** plays from shortly before the range. Choose **Hide original scene** to cover it again. Existing saved edits still follow **Apply edits**.
+3. Choose **Blackout**, **Skip**, **Blur** or **Pixelate**. Adjust the gold boundaries or time fields. **Preview proposed edit** renders the result with surrounding footage. The footage outside the selected interval may still contain sensitive imagery.
+4. Press **Esc** to return. **Approve** saves the edit. **Reject** dismisses it. Pending scenes are outside normal filtering and export.
+
+**What the score means.** NudeNet looks for visible breasts, buttocks, genitals and anus. The percentage is the strongest model score in the group. A lower threshold returns more candidates. This scan can miss nudity and flag harmless shots. It does not detect violence or reliably identify suggestive scenes.
+
+**Adjust a scan.** The editor groups nearby hits, includes half a sample interval on both sides and adds your extra time. More frames per second can catch shorter shots and take longer. A scan at the same rate reuses local scores. Changing the rate rebuilds the cache. **Revisit visual decisions** brings back dismissed matches. Saved visual edits covering a whole suggestion stay in effect.
+
+**Keep reviewing.** Language and visual scans share one chronological list. A new scan replaces pending results only for its own type. Cancel preserves the old list. No scan guarantees that a movie is suitable for your family.
 
 ## Review suggestions
 
@@ -54,11 +69,11 @@ The upper timeline covers the whole movie. The lower waveform shows a short sect
 
 **Preview proposed mute** renders a short clip with the proposed timing and saved edits. Press **Esc** to return. Drag the waveform handles and preview again as needed.
 
-- **Approve** saves the mute and advances to the next suggestion.
+- **Approve** saves the selected edit and advances to the next suggestion.
 - **Reject** dismisses the suggestion and advances.
 - **Undo** reverses a decision. Reopen the original MP4 and select **Review** to resume later.
 
-**Scanning again** replaces the pending list and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
+**Scanning language again** replaces pending language suggestions and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
 
 ## Filter profiles
 
@@ -101,6 +116,7 @@ Adding, updating, removing, approving or rejecting saves immediately. Changes in
 
 - **Movie.mp4** is the original video.
 - **Movie.family.json** holds saved edits, review decisions and pending suggestions.
+- **Movie.visual.json** stores local visual scan times, labels and scores. No images are saved in this cache.
 - **Movie.transcript.json** caches recognized dialogue. A fresh speech scan can recreate it.
 
 The app stores word lists in **filters.local.json** in the app folder. Project and transcript files can contain private dialogue. Keep them private when sharing a finished copy.
@@ -113,9 +129,9 @@ The app stores word lists in **filters.local.json** in the app folder. Project a
 
 **Export unavailable?** Save at least one edit and exit any rendered preview. The editor can export after a scan or render finishes.
 
-**Video and audio quality.** Mute-only exports copy the original video stream. Blackouts and skips re-encode video as 8-bit H.264 for standard SDR movies. Avoid HDR for those edits. Muted or cut audio is encoded as AAC.
+**Video and audio quality.** Mute-only exports copy the original video stream. Blackouts, skips, blur and pixelation re-encode video as 8-bit H.264 for standard SDR movies. Avoid HDR for those edits. Muted or cut audio is encoded as AAC.
 
-Exports use the first video and first audio track. They exclude alternate tracks, subtitles and chapters. Silent movies support blackout and skip. Movies must be shorter than 24 hours.
+Exports use the first video and first audio track. They exclude alternate tracks, subtitles and chapters. Silent movies support visual scans and all picture edits. Movies must be shorter than 24 hours.
 
 ## Keyboard shortcuts
 
@@ -133,7 +149,7 @@ Exports use the first video and first audio track. They exclude alternate tracks
 
 **Delete**  Remove an edit or reject a suggestion.
 
-**R**  Preview a saved edit or proposed mute.
+**R**  Preview a saved edit or proposal.
 
 **Esc**  Close help or return from a rendered preview.
 

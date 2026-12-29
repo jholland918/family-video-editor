@@ -67,7 +67,7 @@ class Filters(QDialog):
         layout.addWidget(self.gpu)
         self.reset = QCheckBox("Review previously dismissed matches again")
         layout.addWidget(self.reset)
-        note = QLabel("Speech uses the first audio track in English. Rescanning replaces pending "
+        note = QLabel("Speech uses the first audio track in English. Rescanning replaces pending language "
                       "suggestions and keeps saved edits. Detection can miss words.")
         note.setWordWrap(True)
         layout.addWidget(note)

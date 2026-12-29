@@ -6,6 +6,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+VISUAL_ACTIONS = ("Blackout", "Skip", "Blur", "Pixelate")
+
+
 @dataclass(frozen=True, order=True)
 class Edit:
     start: int
@@ -16,7 +19,7 @@ class Edit:
         if (type(self.start) is not int or type(self.end) is not int
                 or not 0 <= self.start < self.end <= duration):
             raise ValueError("Choose an end time after the start, within the video.")
-        if self.action not in ("Mute", "Blackout", "Skip"):
+        if self.action not in ("Mute", *VISUAL_ACTIONS):
             raise ValueError("Unknown edit type.")
         if not audio and self.action == "Mute":
             raise ValueError("This video has no audio track.")
@@ -39,6 +42,11 @@ class Suggestion:
     end: int
     phrase: str
     context: str
+    action: str = "Mute"
+
+    @property
+    def visual(self):
+        return self.action in VISUAL_ACTIONS
 
 
 @dataclass
@@ -86,7 +94,7 @@ class Project:
             project.reviewed = set(data.get("reviewed", []))
             for item in data.get("pending", []):
                 suggestion = Suggestion(**item)
-                Edit(suggestion.start, suggestion.end, "Mute").validate(duration, project.audio)
+                Edit(suggestion.start, suggestion.end, suggestion.action).validate(duration, project.audio)
                 project.pending.append(suggestion)
         return project
 
@@ -141,6 +149,11 @@ def render_args(project, target, preview=None):
     black = condition("Blackout")
     mute = condition("Mute")
     video = [f"drawbox=color=black:t=fill:enable='{black}'"] if black else []
+    for action, effect in (("Blur", "gblur=sigma=40:steps=2"),
+                           ("Pixelate", "pixelize=w=48:h=48")):
+        when = condition(action)
+        if when:
+            video.append(f"{effect}:enable='{when}'")
     audio = [f"volume=0:enable='{mute}'"] if mute else []
     if cuts:
         # Evaluate every edit in source time. Close gaps only after applying filters.

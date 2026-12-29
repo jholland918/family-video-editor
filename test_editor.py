@@ -363,3 +363,119 @@ def test_offline_help(movie, monkeypatch):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_visual_boundaries_and_cache(movie):
+    import visual
+
+    class Detector:
+        def detect(self, pixels):
+            assert pixels.shape == (180, 320, 3)
+            return [{"class": "FACE_FEMALE", "score": 0.95},
+                    {"class": "BUTTOCKS_EXPOSED", "score": 0.81}]
+
+    visual.scan(movie.source, movie.duration, 2, Detector())
+    hits = visual.cached_hits(movie.source, 2)
+    assert len(hits) == 12 and visual.cached_hits(movie.source, 4) is None
+    selected = [hits[0], hits[2], hits[10], hits[11]]
+    items = visual.suggestions(selected, visual.DEFAULTS, movie, set())
+    assert [(s.start, s.end) for s in items] == [(0, 1750), (4250, 6000)]
+    assert not visual.suggestions(selected, dict(visual.DEFAULTS, threshold=90), movie, set())
+    movie.save([Edit(4000, 6000, "Blackout")])
+    assert not visual.suggestions(selected, visual.DEFAULTS, movie, {items[0].key})
+
+
+@pytest.mark.parametrize("action", ["Blur", "Pixelate"])
+def test_visual_effects(movie, action):
+    path = movie.source.with_name("pattern.mp4")
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:d=3", "-c:v", "libx264", path)
+    project = Project.open(path)
+    project.save([Edit(1000, 2000, action)])
+    assert Project.open(path) == project
+    output = path.with_name("masked.mp4")
+    ffmpeg(*render_args(project, output))
+    for t in ["0.5", "1.5", "2.5"]:
+        def pixels(file):
+            return ffmpeg("-ss", t, "-i", file, "-frames:v", "1", "-pix_fmt", "gray",
+                          "-f", "rawvideo", "-")
+        before, after = pixels(path), pixels(output)
+        assert len(before) == len(after) == 320 * 180
+        difference = sum(abs(a-b) for a, b in zip(before, after)) / len(before)
+        assert (difference > 8) == (t == "1.5")
+        assert max(after) > 80
+
+
+def test_visual_workflow(movie, monkeypatch):
+    import speech
+    import visual
+    from editor import atomic_json
+    from main import QApplication, Window, QMessageBox
+    from PySide6.QtTest import QTest
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    errors = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: errors.append(args[-1]))
+    window = Window()
+    window.show()
+
+    def wait():
+        for _ in range(400):
+            QTest.qWait(25)
+            if not window.work:
+                break
+        assert not errors and not window.work
+
+    try:
+        source = movie.source
+        window.load(source)
+        atomic_json(source.with_suffix(".transcript.json"),
+                    dict(source=speech.fingerprint(source), words=[["test", 100, 300]]))
+        words = dict(words=["test"], padding=0)
+        window.start_scan(words)
+        window.start_visual(visual.DEFAULTS)
+        wait()
+        assert visual.cached_hits(source, 2) == []
+        assert len(window.project.pending) == 1
+        atomic_json(source.with_suffix(".visual.json"),
+                    dict(source=visual.identity(source, 2),
+                         hits=[[3000, "BUTTOCKS_EXPOSED", 0.8]]))
+        window.start_visual(visual.DEFAULTS)
+        assert window.items.currentRow() == 1 and window.shielded
+        assert window.screen.currentWidget() == window.shield
+        assert not window.project.edits
+        window.replay.click()
+        assert not window.shielded
+        window.replay.click()
+        assert window.shielded
+        window.visual_action.setCurrentText("Blur")
+        window.review.click()
+        wait()
+        assert window.preview and not window.project.edits
+        window.original()
+        assert window.screen.currentWidget() == window.shield
+        window.save.click()
+        assert Project.open(source).edits == [Edit(2250, 3750, "Blur")]
+        window.seek(2500)
+        QTest.qWait(150)
+        assert window.live_effect == "Blur"
+        assert window.screen.currentWidget() == window.effect_view
+        window.undo.click()
+        window.start_scan(words, True)
+        assert len(window.project.pending) == 2
+        window.items.setCurrentRow(1)
+        window.remove.click()
+        window.start_visual(visual.DEFAULTS)
+        assert len(window.project.pending) == 1
+        window.start_visual(dict(visual.DEFAULTS, reset=True, action="Skip"))
+        window.save.click()
+        assert Project.open(source).edits == [Edit(2250, 3750, "Skip")]
+        assert not window.project.pending[0].visual
+        window.start_visual(dict(visual.DEFAULTS, fps=4))
+        assert window.visual_scan
+        window.cancel.click()
+        wait()
+        assert window.status.text() == "Cancelled"
+        assert Project.open(source) == window.project
+    finally:
+        window.close()
+        app.processEvents()
