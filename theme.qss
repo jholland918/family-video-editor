@@ -20,3 +20,9 @@ QTabBar::tab { background: #19212e; color: #aebcd0; padding: 8px; border-bottom:
 QTabBar::tab:selected { color: #61ddc2; border-bottom: 2px solid #61ddc2; }
 QTabBar::tab:disabled { color: #75849a; }
 QPlainTextEdit, QSpinBox { padding: 8px; border: 1px solid #354256; border-radius: 6px; background: #19212e; }
+
+QLineEdit { padding: 9px; background: #19212e; border: 1px solid #354256; border-radius: 6px; }
+QLineEdit:focus { border-color: #61ddc2; }
+QListWidget#topics::item { padding: 9px 10px; }
+QListWidget#topics::item:selected { color: #61ddc2; background: #233944; }
+QTextBrowser#guide { font-size: 11pt; padding: 12px 18px; border: none; background: #19212e; border-radius: 12px; }

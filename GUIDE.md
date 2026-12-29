@@ -1,0 +1,140 @@
+# Family Video Editor guide
+
+## Quick start
+
+**Try a single mute first.** You can check the result without exporting the whole movie.
+
+1. Click **Open MP4** or drop a movie onto the editor.
+2. Press **Space** to play. Press **I** just before the word and **O** just after it. Press **Space** to pause.
+3. Choose **Mute** and click **Add edit**. The edit is saved immediately.
+4. Press **R** to hear a short preview. Press **Esc** to return to the movie.
+5. When you're happy with the edits, choose **Export copy** and give the new MP4 a different name.
+
+**Want help finding words?** Choose **Scan language**. You can listen to each suggestion before approving it.
+
+**Returning to a project?** Open the original MP4. The editor loads saved changes and pending suggestions from the matching project file.
+
+## Mute, blackout or skip
+
+**Mute** silences everything in the selected interval, including music and background sound. The picture continues. Mutes appear in teal on the timeline.
+
+**Blackout** hides the picture and keeps the sound. It appears in purple. To hide both while keeping the movie the same length, add a mute and a blackout with the same start and end times.
+
+**Skip** removes picture and sound together. It appears in coral. Filtered playback jumps over the scene. The exported movie is shorter. Overlapping skips merge.
+
+**To mark a scene**, click **+ New** in **Edits**, drag across the timeline, choose an action and click **Add edit**. You can also use **Mark in** and **Mark out** during playback.
+
+For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. To inspect the original scene, uncheck **Apply edits**.
+
+## Trim with the waveform
+
+The upper timeline covers the whole movie. The lower waveform shows a short section of the original audio. The white line shows playback position. Gold marks your selection.
+
+1. Select an edit or a suggestion. Choose **4 seconds** for a single word or up to **60 seconds** for a longer passage.
+2. Drag either gold handle to change just that boundary. Drag elsewhere to select a new range. A click seeks without making a range.
+3. Use the time fields for precise adjustments. The last three digits are milliseconds. **Center** brings the waveform back to the playhead.
+4. In **Edits**, click **Update edit** before previewing the change. In **Review**, click **Preview proposed mute** before approving it.
+
+**If you can hear part of a word**, move the start a little earlier or the end a little later. Listen again to check that the neighboring words still sound natural.
+
+## Scan language
+
+1. Open a movie with audio. Choose **Scan language** and check the word list. Use one word or phrase per line.
+2. Choose how much extra silence to add on each side of a match. Start with **100 ms**. Increase it if the beginning or end of words slips through.
+3. Choose **Save and scan**. The editor searches English dialogue on the first audio track. You can cancel a running scan and keep the previous review queue.
+4. Open **Review** to check the matches. A suggestion only changes normal playback and export after you approve it.
+
+**What gets matched?** The scan ignores case and punctuation, matches whole words and prefers the longest phrase starting at the same word. Add variants separately. Overlapping voices and music can lead to missed words. Visual scenes require manual edits.
+
+**How long does it take?** A first scan can take a while. Whisper runs locally and downloads its model if missing. The NVIDIA option tries a compatible GPU and falls back to the CPU. Rescans reuse the transcript when the movie and model match.
+
+## Review suggestions
+
+**Play without proposal** lets you hear the dialogue starting about two seconds before the match. Existing saved edits still follow the **Apply edits** setting.
+
+**Preview proposed mute** renders a short clip with the proposed timing and saved edits. Press **Esc** to return. Drag the waveform handles and preview again as needed.
+
+- **Approve** saves the mute and advances to the next suggestion.
+- **Reject** dismisses the suggestion and advances.
+- **Undo** reverses a decision. Reopen the original MP4 and select **Review** to resume later.
+
+**Scanning again** replaces the pending list and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
+
+## Filter profiles
+
+Use profiles to keep different word lists and amounts of extra silence. Your original list appears under **Family**.
+
+1. Open **Scan language** and choose the profile you want to start from.
+2. Click **Duplicate** and give the copy a name.
+3. Edit its words and padding. **Restore starter list** resets the current list and padding.
+4. Choose **Save and scan** to keep your profiles and run the selected one. **Cancel** discards changes made in this dialog.
+
+**Switching profiles preserves the movie's saved edits and review decisions.** To remove a previously approved mute, select it in **Edits** and choose **Remove**. To reconsider dismissed words, use the review reset checkbox.
+
+## Use subtitles
+
+In **Scan language**, choose an embedded text track or a matching subtitle file under **Optional subtitles**. The editor looks beside the movie for .srt, .en.srt and .eng.srt files. Use **Open SRT** to pick another file.
+
+**Speech and subtitles** work together by default when you select subtitles. The editor keeps Whisper's word timings and adds matches it finds only in the subtitles.
+
+**Subtitles only** skips speech recognition. This is a quick way to search captions, but the captions may differ from what you hear.
+
+**Check the gold selection.** A subtitle match covers the whole caption plus padding. Use the waveform to narrow it to the spoken word before approving. Image-based subtitle tracks are unsupported. Exports omit subtitles.
+
+## Playback and preview
+
+**Apply edits** is on by default. Press **F** to compare at the same position. **ORIGINAL** means you are watching the source. **FILTERED** means saved edits are active. Neither setting changes what gets exported.
+
+**Normal playback** uses the player clock, so timing can vary slightly. The timeline always shows original movie times, even after a skip.
+
+**Rendered preview** uses the export filters and includes up to two seconds of context on either side. Select an edit and press **R**. If none is selected, the editor previews the last saved edit. Press **Esc** to return.
+
+**Still hearing the word?** Check that you saved the change with **Add edit** or **Update edit**, or approved it in **Review**. Check **Apply edits**, then use the rendered preview to verify the boundaries.
+
+## Save, undo and reopen
+
+Adding, updating, removing, approving or rejecting saves immediately. Changes in time fields are drafts until you save or approve them.
+
+**Undo** and **Redo** cover up to 100 changes in the open movie, including review decisions and scan results. Restoring a change saves it immediately. Opening a movie resets this history. Exports, filter profiles and transcripts are outside the undo history.
+
+**To resume or move a project**, keep these files together with their original names. Open the MP4 to continue.
+
+- **Movie.mp4** is the original video.
+- **Movie.family.json** holds saved edits, review decisions and pending suggestions.
+- **Movie.transcript.json** caches recognized dialogue. A fresh speech scan can recreate it.
+
+The app stores word lists in **filters.local.json** in the app folder. Project and transcript files can contain private dialogue. Keep them private when sharing a finished copy.
+
+## Export a copy
+
+1. Check the **Review** tab. Only saved edits go into the export. Pending suggestions are left out.
+2. Choose **Export copy** and pick an unused filename. The original movie stays intact. You can cancel a running export.
+3. Open the new MP4 and check important transitions, especially very short mutes and skips.
+
+**Export unavailable?** Save at least one edit and exit any rendered preview. The editor can export after a scan or render finishes.
+
+**Video and audio quality.** Mute-only exports copy the original video stream. Blackouts and skips re-encode video as 8-bit H.264 for standard SDR movies. Avoid HDR for those edits. Muted or cut audio is encoded as AAC.
+
+Exports use the first video and first audio track. They exclude alternate tracks, subtitles and chapters. Silent movies support blackout and skip. Movies must be shorter than 24 hours.
+
+## Keyboard shortcuts
+
+**F1**  Open help. Use **Ctrl+F** inside help to search.
+
+**Space**  Play or pause. **F** toggles saved edits.
+
+**I**  Mark the start. **O** marks the end.
+
+**Ctrl+N**  Start a new selection in Edits.
+
+**M**  Choose mute. **B** chooses blackout. **S** chooses skip.
+
+**Enter**  Save an edit or approve a suggestion.
+
+**Delete**  Remove an edit or reject a suggestion.
+
+**R**  Preview a saved edit or proposed mute.
+
+**Esc**  Close help or return from a rendered preview.
+
+**Ctrl+Z**  Undo. **Ctrl+Y** or **Ctrl+Shift+Z** redoes a change.

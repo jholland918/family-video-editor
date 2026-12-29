@@ -321,3 +321,45 @@ def test_phase_three(movie, monkeypatch):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_offline_help(movie, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import filters
+    from main import QApplication, Window, Qt
+    from PySide6.QtTest import QTest
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(filters, "SETTINGS", movie.source.with_suffix(".settings.json"))
+    window = Window()
+    window.show()
+    app.processEvents()
+    try:
+        QTest.keyClick(window, Qt.Key_F1)
+        app.processEvents()
+        guide = window.help_dialog
+        assert guide.isVisible() and not guide.isModal()
+        assert "Quick start" in guide.page.toPlainText()
+        QTest.keyClicks(guide.search, "waveform")
+        assert guide.topics.currentItem().text() == "Trim with the waveform"
+        assert guide.page.extraSelections()
+        assert window.filtered.isChecked()
+        guide.search.setText("no matching topic here")
+        assert "No matching topics" in guide.page.toPlainText()
+        window.open_help("Keyboard shortcuts")
+        assert "Ctrl+Z" in guide.page.toPlainText()
+        QTest.keyClick(guide.search, Qt.Key_Escape)
+        assert not guide.isVisible()
+        window.load(movie.source)
+        dialog = filters.Filters(window)
+        dialog.show()
+        app.processEvents()
+        QTest.keyClick(dialog, Qt.Key_F1)
+        assert dialog.help_dialog.topics.currentItem().text() == "Scan language"
+        dialog.sources.addItem("example.srt")
+        dialog.sources.setCurrentIndex(1)
+        dialog.open_help()
+        assert dialog.help_dialog.topics.currentItem().text() == "Use subtitles"
+        dialog.close()
+    finally:
+        window.close()
+        app.processEvents()

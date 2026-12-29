@@ -1,11 +1,13 @@
 import json
 from pathlib import Path
 
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QPlainTextEdit, QSpinBox, QCheckBox, QMessageBox,
     QDialogButtonBox, QPushButton, QHBoxLayout, QComboBox, QInputDialog, QFileDialog,
 )
 
+from help_dialog import show_help
 from editor import atomic_json
 from speech import DEFAULTS, SETTINGS, tokens
 
@@ -73,6 +75,9 @@ class Filters(QDialog):
         buttons.button(QDialogButtonBox.Ok).setText("Save and scan")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        buttons.addButton(QDialogButtonBox.Help)
+        buttons.helpRequested.connect(self.open_help)
+        QShortcut(QKeySequence("F1"), self).activated.connect(self.open_help)
         layout.addWidget(buttons)
         try:
             data = json.loads(SETTINGS.read_text(encoding="utf8")) if SETTINGS.exists() else DEFAULTS
@@ -88,6 +93,9 @@ class Filters(QDialog):
         self.profile.addItems(list(self.profiles))
         self.profile.setCurrentText(self.active)
         self.profile.currentTextChanged.connect(self.switch)
+
+    def open_help(self):
+        show_help(self, "Use subtitles" if self.sources.currentIndex() > 0 else "Scan language")
 
     def browse(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open subtitles", "", "SubRip (*.srt)")

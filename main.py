@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from filters import Filters
+from help_dialog import show_help
 import speech
 from editor import Edit, Project, render_args, skips
 from waveform import Waveform
@@ -229,7 +230,10 @@ class Window(QWidget):
         self.progress = QProgressBar()
         self.progress.setFixedWidth(160)
         self.cancel = button("Cancel", self.stop_render)
-        row(root, self.status, self.progress, self.cancel, button("Shortcuts", self.shortcuts))
+        self.help_button = button("Help  F1", self.open_help)
+        row(root, self.status, self.progress, self.cancel,
+            button("Shortcuts", lambda: self.open_help("Keyboard shortcuts")), self.help_button)
+        QShortcut(QKeySequence("F1"), self).activated.connect(self.open_help)
         self.process = QProcess(self)
         self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(self.process_error)
@@ -254,19 +258,10 @@ class Window(QWidget):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda fn=callback, k=key: self.run_shortcut(k, fn))
 
-    def shortcuts(self):
-        self.player.pause()
-        QMessageBox.information(self, "Keyboard shortcuts",
-            "Space     Play / pause\n"
-            "F             Toggle saved edits\n"
-            "I / O        Mark start / end\n"
-            "Ctrl+N    New selection in Edits\n"
-            "M / B / S    Choose mute / blackout / skip\n"
-            "Enter      Save or approve\n"
-            "Delete    Remove or reject\n"
-            "R             Preview saved edit or proposal\n"
-            "Esc         Return from preview\n"
-            "Ctrl+Z / Ctrl+Y    Undo / redo")
+    def open_help(self, topic=None):
+        if self.player.isPlaying():
+            self.player.pause()
+        show_help(self, topic)
 
     def run_shortcut(self, key, callback):
         if self.project and not self.preview and not self.work:
