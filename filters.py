@@ -1,8 +1,9 @@
 import json
+from pathlib import Path
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QPlainTextEdit, QSpinBox, QCheckBox, QMessageBox,
-    QDialogButtonBox, QPushButton,
+    QDialogButtonBox, QPushButton, QHBoxLayout, QComboBox, QInputDialog, QFileDialog,
 )
 
 from editor import atomic_json
@@ -13,24 +14,59 @@ class Filters(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Language filters")
-        self.resize(430, 480)
+        self.resize(490, 660)
         layout = QVBoxLayout(self)
+        self.profile = QComboBox()
+        layout.addWidget(QLabel("Filter profile"))
+        controls = QHBoxLayout()
+        controls.addWidget(self.profile, 1)
+        for label, method in [("Duplicate", self.duplicate), ("Delete", self.remove)]:
+            button = QPushButton(label)
+            button.clicked.connect(method)
+            controls.addWidget(button)
+        layout.addLayout(controls)
         layout.addWidget(QLabel("Words and phrases  ·  One per line"))
         self.words = QPlainTextEdit()
-        layout.addWidget(self.words)
+        layout.addWidget(self.words, 1)
         defaults = QPushButton("Restore starter list")
         defaults.clicked.connect(lambda: self.fill(DEFAULTS))
         layout.addWidget(defaults)
-        layout.addWidget(QLabel("Extra silence before and after each match"))
+        padding_row = QHBoxLayout()
+        padding_row.addWidget(QLabel("Extra silence on each side"))
         self.padding = QSpinBox()
         self.padding.setRange(0, 2000)
         self.padding.setSingleStep(25)
         self.padding.setSuffix(" ms")
-        layout.addWidget(self.padding)
+        padding_row.addWidget(self.padding)
+        layout.addLayout(padding_row)
+        self.sources = QComboBox()
+        self.sources.addItem("Speech only", None)
+        project = parent.project
+        if project:
+            for index, lang in project.subtitles:
+                self.sources.addItem(f"Embedded text {index} ({lang})", index)
+            for ext in (".srt", ".en.srt", ".eng.srt"):
+                file = project.source.with_suffix(ext)
+                if file.is_file():
+                    self.sources.addItem(file.name, str(file))
+        layout.addWidget(QLabel("Optional subtitles"))
+        source_row = QHBoxLayout()
+        source_row.addWidget(self.sources, 1)
+        browse = QPushButton("Open SRT")
+        browse.clicked.connect(self.browse)
+        source_row.addWidget(browse)
+        layout.addLayout(source_row)
+        self.only = QCheckBox("Subtitles only (match entire cues without Whisper)")
+        self.only.setEnabled(False)
+        self.sources.currentIndexChanged.connect(lambda i: self.only.setEnabled(i > 0))
+        layout.addWidget(self.only)
+        self.gpu = QCheckBox("Use NVIDIA GPU when available")
+        self.gpu.setChecked(True)
+        layout.addWidget(self.gpu)
         self.reset = QCheckBox("Review previously dismissed matches again")
         layout.addWidget(self.reset)
-        note = QLabel("Scans the first audio track in English. A repeat scan replaces pending "
-                      "suggestions and keeps saved edits. Speech recognition can miss words.")
+        note = QLabel("Speech uses the first audio track in English. Rescanning replaces pending "
+                      "suggestions and keeps saved edits. Detection can miss words.")
         note.setWordWrap(True)
         layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -39,23 +75,70 @@ class Filters(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         try:
-            self.fill(json.loads(SETTINGS.read_text(encoding="utf8")) if SETTINGS.exists() else DEFAULTS)
-        except (OSError, ValueError, TypeError, KeyError):
+            data = json.loads(SETTINGS.read_text(encoding="utf8")) if SETTINGS.exists() else DEFAULTS
+            self.profiles = data.get("profiles", {"Family": data})
+            self.active = data.get("active", "Family")
+            self.gpu.setChecked(data.get("gpu", True))
+            self.fill(self.profiles[self.active])
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            self.profiles = {"Family": DEFAULTS}
+            self.active = "Family"
             self.fill(DEFAULTS)
             note.setText("Unable to read filters.local.json. Saving replaces it with the list above.")
+        self.profile.addItems(list(self.profiles))
+        self.profile.setCurrentText(self.active)
+        self.profile.currentTextChanged.connect(self.switch)
+
+    def browse(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open subtitles", "", "SubRip (*.srt)")
+        if path:
+            self.sources.addItem(Path(path).name, path)
+            self.sources.setCurrentIndex(self.sources.count()-1)
 
     def fill(self, settings):
         self.words.setPlainText("\n".join(settings["words"]))
         self.padding.setValue(settings["padding"])
 
-    def accept(self):
+    def capture(self):
         words = [w.strip() for w in self.words.toPlainText().splitlines() if tokens(w)]
-        if not words:
+        return dict(words=words, padding=self.padding.value())
+
+    def switch(self, name):
+        self.profiles[self.active] = self.capture()
+        self.active = name
+        self.fill(self.profiles[name])
+
+    def duplicate(self):
+        name, ok = QInputDialog.getText(self, "Duplicate profile", "Name for this copy")
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in self.profiles:
+            QMessageBox.warning(self, "Profile exists", "Choose a different name.")
+            return
+        self.profiles[name] = self.capture()
+        self.profile.addItem(name)
+        self.profile.setCurrentText(name)
+
+    def remove(self):
+        if len(self.profiles) <= 1:
+            return
+        name = self.active
+        if QMessageBox.question(self, "Delete profile", f"Remove {name} from your profiles?") == QMessageBox.Yes:
+            self.profile.removeItem(self.profile.currentIndex())
+            del self.profiles[name]
+
+    def accept(self):
+        current = self.capture()
+        if not current["words"]:
             QMessageBox.warning(self, "No words", "Enter at least one word or phrase.")
             return
-        self.settings = dict(words=words, padding=self.padding.value())
+        self.profiles[self.active] = current
+        gpu = self.gpu.isChecked()
+        self.settings = dict(current, gpu=gpu, subtitles=self.sources.currentData(),
+                             only=self.only.isEnabled() and self.only.isChecked())
         try:
-            atomic_json(SETTINGS, self.settings)
+            atomic_json(SETTINGS, dict(profiles=self.profiles, active=self.active, gpu=gpu))
         except OSError as exc:
             QMessageBox.warning(self, "Unable to save filters", str(exc))
             return

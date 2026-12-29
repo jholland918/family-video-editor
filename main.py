@@ -16,10 +16,12 @@ from PySide6.QtWidgets import (
 
 from filters import Filters
 import speech
-from editor import Edit, Project, render_args
+from editor import Edit, Project, render_args, skips
+from waveform import Waveform
+import captions
 
 FORMAT = "HH:mm:ss.zzz"
-COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff"}
+COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff", "Skip": "#ff947a"}
 
 
 def stamp(ms):
@@ -70,8 +72,8 @@ class Timeline(QWidget):
             painter.fillRect(6 + round(tick * width / 40), 7, 1,
                              7 if tick % 5 == 0 else 3, QColor("#788699"))
         for e in self.edits:
-            painter.fillRect(x(e.start), 16 if e.action == "Mute" else 32,
-                             max(2, x(e.end) - x(e.start)), 14, QColor(COLORS[e.action]))
+            painter.fillRect(x(e.start), 16 + 10 * list(COLORS).index(e.action),
+                             max(2, x(e.end) - x(e.start)), 9, QColor(COLORS[e.action]))
         a, b = map(x, self.selection)
         if b > a:
             painter.fillRect(a, 13, b-a, 36, QColor(255, 255, 255, 40))
@@ -99,6 +101,8 @@ class Window(QWidget):
     preview = None
     work = None
     scanning = False
+    cuts = ()
+    extracting = False
 
     def __init__(self):
         super().__init__()
@@ -149,6 +153,28 @@ class Window(QWidget):
         row(left, self.play, self.clock, None, self.mode, self.filtered, self.back)
         self.track = Timeline()
         left.addWidget(self.track)
+        self.undo_stack, self.redo_stack = [], []
+        self.undo = button("Undo", lambda: self.restore(False))
+        self.redo = button("Redo", lambda: self.restore(True))
+        self.undo.setToolTip("Undo last saved change (Ctrl+Z)")
+        self.redo.setToolTip("Redo (Ctrl+Y)")
+        self.update_history()
+        self.detail = QWidget()
+        detail = QVBoxLayout(self.detail)
+        detail.setContentsMargins(0, 0, 0, 0)
+        self.zoom = QComboBox()
+        self.zoom.addItems(["4 seconds", "12 seconds", "30 seconds", "60 seconds"])
+        self.zoom.setCurrentIndex(1)
+        self.zoom.currentIndexChanged.connect(self.zoom_wave)
+        self.wave = Waveform()
+        self.wave.seek.connect(self.seek)
+        self.wave.select.connect(self.select)
+        self.wave.hide()
+        row(detail, self.undo, self.redo, None, QLabel("Audio detail"), self.zoom,
+            button("Center", lambda: self.wave.center(self.track.position)))
+        detail.addWidget(self.wave)
+        self.detail.hide()
+        left.addWidget(self.detail)
         self.track.seek.connect(self.seek)
         self.track.select.connect(self.select)
         self.pending_seek = None
@@ -199,10 +225,11 @@ class Window(QWidget):
         self.status = QLabel("Ready")
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
+        self.status.setMinimumWidth(160)
         self.progress = QProgressBar()
         self.progress.setFixedWidth(160)
         self.cancel = button("Cancel", self.stop_render)
-        row(root, self.status, None, self.progress, self.cancel)
+        row(root, self.status, self.progress, self.cancel, button("Shortcuts", self.shortcuts))
         self.process = QProcess(self)
         self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(self.process_error)
@@ -213,6 +240,88 @@ class Window(QWidget):
                               ("O", lambda: self.mark(self.end)), ("Esc", self.original)]:
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(callback)
+
+        shortcuts = {
+            "Ctrl+Z": self.undo.click, "Ctrl+Y": self.redo.click,
+            "Ctrl+Shift+Z": self.redo.click, "F": self.filtered.click,
+            "R": self.review.click, "Return": self.save.click, "Delete": self.remove.click,
+            "M": lambda: self.action.setCurrentText("Mute"),
+            "B": lambda: self.action.setCurrentText("Blackout"),
+            "S": lambda: self.action.setCurrentText("Skip"),
+            "Ctrl+N": lambda: self.add.click() if not self.reviewing else None,
+        }
+        for key, callback in shortcuts.items():
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(lambda fn=callback, k=key: self.run_shortcut(k, fn))
+
+    def shortcuts(self):
+        self.player.pause()
+        QMessageBox.information(self, "Keyboard shortcuts",
+            "Space     Play / pause\n"
+            "F             Toggle saved edits\n"
+            "I / O        Mark start / end\n"
+            "Ctrl+N    New selection in Edits\n"
+            "M / B / S    Choose mute / blackout / skip\n"
+            "Enter      Save or approve\n"
+            "Delete    Remove or reject\n"
+            "R             Preview saved edit or proposal\n"
+            "Esc         Return from preview\n"
+            "Ctrl+Z / Ctrl+Y    Undo / redo")
+
+    def run_shortcut(self, key, callback):
+        if self.project and not self.preview and not self.work:
+            if isinstance(self.focusWidget(), QTimeEdit):
+                if key == "Delete":
+                    return
+                self.focusWidget().interpretText()
+            if self.reviewing and key in ("M", "B", "S"):
+                return
+            callback()
+
+    def zoom_wave(self, index):
+        self.wave.span = (4000, 12000, 30000, 60000)[index]
+        self.wave.center(self.track.selection[0] if self.items.currentRow() >= 0 else self.track.position)
+
+    def snapshot(self):
+        # Project.save replaces these collections, so past versions can share edit objects.
+        return (self.project.edits, self.project.pending, self.project.reviewed,
+                self.tabs.currentIndex(), self.items.currentRow())
+
+    def update_history(self):
+        self.undo.setEnabled(bool(self.undo_stack))
+        self.redo.setEnabled(bool(self.redo_stack))
+
+    def save_change(self, *args):
+        before = self.snapshot()
+        self.project.save(*args)
+        self.undo_stack.append(before)
+        self.undo_stack = self.undo_stack[-100:]
+        self.redo_stack.clear()
+        self.update_history()
+
+    def restore(self, redo):
+        source, target = (self.redo_stack, self.undo_stack) if redo else (self.undo_stack, self.redo_stack)
+        if not source:
+            return
+        edits, pending, reviewed, tab, row_index = source[-1]
+        before = self.snapshot()
+        try:
+            self.project.save(edits, pending, reviewed)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Cannot restore edits", str(exc))
+            return
+        target.append(before)
+        source.pop()
+        self.update_history()
+        self.last_edit = None
+        self.tabs.blockSignals(True)
+        self.tabs.setTabEnabled(1, bool(pending))
+        self.tabs.setCurrentIndex(tab if pending else 0)
+        self.tabs.blockSignals(False)
+        self.refresh(max(0, row_index))
+        if not self.reviewing and 0 <= row_index < len(edits):
+            self.items.setCurrentRow(row_index)
+        self.status.setText("Change restored" if redo else "Change undone")
 
     def first_tracks(self):
         # Match FFmpeg's explicit stream selection, even if another language is default.
@@ -245,6 +354,13 @@ class Window(QWidget):
         self.original()
         self.pending_seek = None
         self.project = project
+        self.cuts = skips(project.edits, 0, project.duration)
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self.update_history()
+        self.detail.show()
+        self.wave.open(project)
+        self.zoom.setEnabled(project.audio)
         self.filtered.setChecked(True)
         self.last_edit = None
         self.setWindowTitle(f"{path.name}  ·  Family Video Editor")
@@ -266,8 +382,9 @@ class Window(QWidget):
             duration = self.player.duration() if self.preview else self.project.duration
             self.clock.setText(f"{stamp(ms)}  /  {stamp(duration)}")
             if not self.preview:
-                self.apply_edits(ms)
                 self.track.position = ms
+                self.wave.follow(ms)
+                self.apply_edits(ms)
                 self.track.update()
 
     def apply_edits(self, ms):
@@ -276,21 +393,34 @@ class Window(QWidget):
         # Rendered clips already contain the filters and use a different time origin.
         enabled = self.filtered.isChecked() and not self.preview
         active = {e.action for e in self.project.edits if enabled and e.start <= ms < e.end}
-        self.audio.setMuted("Mute" in active)
-        self.screen.setCurrentWidget(self.black if "Blackout" in active else self.video)
+        self.audio.setMuted("Mute" in active or "Skip" in active)
+        self.screen.setCurrentWidget(self.black if active & {"Blackout", "Skip"} else self.video)
+        if "Skip" in active and self.player.isPlaying():
+            for a, b in self.cuts:
+                if a <= ms < b:
+                    self.player.setPosition(b)
+                    return
         if self.preview:
             label = "PREVIEW"
         elif not enabled:
             label = "ORIGINAL"
         else:
             label = " + ".join(name for action, name in
-                               [("Mute", "MUTED"), ("Blackout", "BLACKOUT")]
+                               [("Mute", "MUTED"), ("Blackout", "BLACKOUT"), ("Skip", "SKIP")]
                                if action in active) or "FILTERED"
         self.mode.setText(label)
 
     def toggle(self):
         if self.project and not self.work:
-            self.player.pause() if self.player.isPlaying() else self.player.play()
+            if self.player.isPlaying():
+                self.player.pause()
+            else:
+                if self.filtered.isChecked() and not self.preview:
+                    for a, b in self.cuts:
+                        if a <= self.track.position < b:
+                            self.seek(b)
+                            break
+                self.player.play()
 
     def media_status(self, status):
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self.pending_seek is not None:
@@ -311,6 +441,8 @@ class Window(QWidget):
 
     def highlight(self):
         self.track.selection = tuple(f.time().msecsSinceStartOfDay() for f in (self.start, self.end))
+        self.wave.selection = self.track.selection
+        self.wave.update()
         self.track.update()
 
     def select(self, a, b):
@@ -338,6 +470,7 @@ class Window(QWidget):
                 self.hint.setText("Pending mute  /  " + item.context)
                 self.select(item.start, item.end)
                 self.seek(max(0, item.start - 2000))
+                self.wave.center(item.start)
             return
         self.review.setEnabled(bool(self.project.edits))
         self.review.setText("Preview selected edit" if index >= 0 else "Preview last saved edit")
@@ -347,11 +480,13 @@ class Window(QWidget):
             self.select(e.start, e.end)
             self.action.setCurrentText(e.action)
             self.seek(e.start)
+            self.wave.center(e.start)
 
     def refresh(self, index=0):
         self.items.blockSignals(True)
         self.items.clear()
         self.items.blockSignals(False)
+        self.cuts = skips(self.project.edits, 0, self.project.duration)
         self.track.edits = self.project.edits
         self.apply_edits(self.track.position)
         self.track.update()
@@ -389,7 +524,7 @@ class Window(QWidget):
         if approve:
             edits.append(Edit(*self.track.selection, "Mute"))
         try:
-            self.project.save(edits, remaining, self.project.reviewed | {proposal.key})
+            self.save_change(edits, remaining, self.project.reviewed | {proposal.key})
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Cannot save decision", str(exc))
             return
@@ -417,7 +552,7 @@ class Window(QWidget):
         if edit:
             edits.append(edit)
         try:
-            self.project.save(edits)
+            self.save_change(edits)
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Cannot save edit", str(exc))
             return
@@ -444,7 +579,11 @@ class Window(QWidget):
             e = project.edits[index]
             if index < 0 and self.last_edit in project.edits:
                 e = self.last_edit
-        self.render(None, (max(0, e.start - 2000), min(project.duration, e.end + 2000)), project)
+        start, end = e.start, e.end
+        for a, b in self.cuts:
+            if a < end and b > start:
+                start, end = min(start, a), max(end, b)
+        self.render(None, (max(0, start - 2000), min(project.duration, end + 2000)), project)
 
     def export_copy(self):
         if self.project.pending:
@@ -484,12 +623,20 @@ class Window(QWidget):
             return
         self.target = target
         self.clip = Path(self.work.name) / "render.mp4"
-        self.total = span[1] - span[0] if span else self.project.duration
+        start, end = span or (0, self.project.duration)
+        self.total = end - start - sum(b-a for a, b in skips(self.project.edits, start, end))
+        try:
+            args = render_args(project or self.project, self.clip, span)
+        except ValueError as exc:
+            self.work.cleanup()
+            self.work = None
+            QMessageBox.warning(self, "Cannot render selection", str(exc))
+            return
         self.cancelled = False
         self.progress.setValue(0)
         self.busy(True)
         self.status.setText("Exporting copy…" if target else "Rendering preview…")
-        self.process.start("ffmpeg", render_args(project or self.project, self.clip, span))
+        self.process.start("ffmpeg", args)
 
     def configure_scan(self):
         dialog = Filters(self)
@@ -501,38 +648,95 @@ class Window(QWidget):
         self.player.pause()
         self.settings = settings
         self.reset_review = reset
+        self.cues = []
+        track = settings.get("subtitles")
+        if track is not None:
+            self.extracting = True
+            self.begin_job("Reading subtitle cues...")
+            if not self.work:
+                self.extracting = False
+                return
+            if isinstance(track, int):
+                args = ["-i", str(self.project.source), "-map", f"0:{track}"]
+            else:
+                args = ["-f", "srt", "-i", str(track)]
+            self.process.start("ffmpeg", ["-v", "error", "-nostdin", *args, "-f", "srt", "pipe:1"])
+        else:
+            self.scan_speech()
+
+    def begin_job(self, label):
+        try:
+            self.work = TemporaryDirectory(ignore_cleanup_errors=True)
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot start scan", str(exc))
+            return
+        self.cancelled = False
+        self.progress.setRange(0, 0)
+        self.busy(True)
+        self.status.setText(label)
+
+    def scan_speech(self):
         try:
             words = speech.cached_words(self.project.source)
             if words is not None:
                 self.show_matches(words, "Cached transcript")
                 return
-            self.work = TemporaryDirectory(ignore_cleanup_errors=True)
         except OSError as exc:
             QMessageBox.warning(self, "Cannot start scan", str(exc))
             return
+        self.begin_job("Starting local scan...")
+        if not self.work:
+            return
         self.scanning = True
-        self.cancelled = False
-        self.progress.setRange(0, 0)
-        self.busy(True)
-        self.status.setText("Starting local scan...")
+        self.auto_device = self.settings.get("gpu", True)
+        self.run_worker()
+
+    def run_worker(self):
         self.process.start(str(Path(sys.executable).with_name("python.exe")),
                            ["-u", str(Path(speech.__file__)), str(self.project.source),
-                            str(self.project.duration)])
+                            str(self.project.duration), "auto" if self.auto_device else "cpu"])
+
+    def finish_subtitles(self, code, errors):
+        self.extracting = False
+        self.work.cleanup()
+        self.work = None
+        data = bytes(self.process.readAllStandardOutput())
+        if self.cancelled:
+            self.status.setText("Cancelled")
+            return
+        try:
+            if code:
+                raise ValueError(errors[-1200:] or self.process.errorString())
+            self.cues = captions.parse(data)
+            if self.settings.get("only"):
+                self.show_matches([], "Subtitles")
+            else:
+                self.scan_speech()
+        except (ValueError, OSError) as exc:
+            self.status.setText("Subtitle scan failed")
+            QMessageBox.warning(self, "Cannot read subtitles", str(exc))
 
     def show_matches(self, words, source):
         project = self.project
         reviewed = set() if self.reset_review else project.reviewed
         pending = speech.match(words, self.settings, project.duration, project.edits, reviewed)
-        project.save(project.edits, pending, reviewed)
+        if self.cues:
+            pending = captions.supplement(pending, self.cues, self.settings, project, reviewed)
+        self.save_change(project.edits, pending, reviewed)
         self.tabs.blockSignals(True)
         self.tabs.setTabEnabled(1, bool(pending))
         self.tabs.setCurrentIndex(1 if pending else 0)
         self.tabs.blockSignals(False)
         self.refresh()
-        self.status.setText(f"{source}  /  {len(words)} words  /  {len(pending)} to review"
-                            if words else "No English speech detected. Check the first audio track.")
+        counts = f"{len(words)} words" if words else ""
+        if self.cues:
+            counts += f"  {len(self.cues)} cues"
+        self.status.setText(f"{source}  /  {counts}  /  {len(pending)} to review"
+                            if counts else "No English speech detected. Check the first audio track.")
 
     def progress_update(self):
+        if self.extracting:
+            return
         while self.process.canReadLine():
             line = bytes(self.process.readLine())
             if self.scanning:
@@ -557,8 +761,18 @@ class Window(QWidget):
     def finished(self, code):
         errors = bytes(self.process.readAllStandardError()).decode(errors="replace")
         self.busy(False)
-        scanning, self.scanning = self.scanning, False
         self.progress.setRange(0, 100)
+        if self.extracting:
+            self.finish_subtitles(code, errors)
+            return
+        if (self.scanning and self.auto_device and not self.cancelled
+                and self.process.exitStatus() == QProcess.CrashExit):
+            self.auto_device = False
+            self.busy(True)
+            self.status.setText("Speech worker stopped. Retrying on CPU...")
+            self.run_worker()
+            return
+        scanning, self.scanning = self.scanning, False
         try:
             if self.cancelled:
                 self.status.setText("Cancelled")
@@ -581,6 +795,7 @@ class Window(QWidget):
                 self.preview, self.work = self.work, None
                 self.panel.setEnabled(False)
                 self.track.setEnabled(False)
+                self.detail.setEnabled(False)
                 self.export.setEnabled(False)
                 self.back.show()
                 self.scan.setEnabled(False)
@@ -608,6 +823,7 @@ class Window(QWidget):
             self.preview = None
             self.panel.setEnabled(True)
             self.track.setEnabled(True)
+            self.detail.setEnabled(True)
             self.export.setEnabled(bool(self.project.edits))
             self.scan.setEnabled(self.project.audio)
             self.back.hide()
@@ -616,6 +832,7 @@ class Window(QWidget):
             self.status.setText(self.project.source.name)
 
     def closeEvent(self, event):
+        self.wave.shutdown()
         if self.work:
             self.stop_render()
             self.process.waitForFinished()

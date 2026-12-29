@@ -72,7 +72,7 @@ def match(words, settings, duration, edits, reviewed):
         after = " ".join(w[0] for w in items[j:j+5])
         i = j
         if key in reviewed or any(
-            e.action == "Mute" and e.start <= start and e.end >= end for e in edits
+            e.action in ("Mute", "Skip") and e.start <= start and e.end >= end for e in edits
         ):
             continue
         a, b = max(0, start-pad), min(duration, max(start+1, end)+pad)
@@ -81,13 +81,13 @@ def match(words, settings, duration, edits, reviewed):
     return result
 
 
-def transcribe(source, duration):
+def transcribe(source, duration, device):
     print("Loading local speech model...", flush=True)
     from faster_whisper import WhisperModel
     import av
 
     identity = fingerprint(source)
-    options = dict(device="cpu", compute_type="int8", download_root=str(ROOT / ".models"))
+    options = dict(device=device, compute_type="int8" if device == "cpu" else "float16", download_root=str(ROOT / ".models"))
     try:
         model = WhisperModel(MODEL, local_files_only=True, **options)
     except (OSError, ValueError, RuntimeError):
@@ -101,7 +101,7 @@ def transcribe(source, duration):
     segments, _ = model.transcribe(str(source), language="en", word_timestamps=True,
                                    vad_filter=True, condition_on_previous_text=False)
     words = []
-    print("Scanning dialogue...", flush=True)
+    print(f"Scanning dialogue on {device.upper()}...", flush=True)
     for segment in segments:
         for word in segment.words or []:
             a = max(0, offset + round(1000 * word.start))
@@ -113,5 +113,17 @@ def transcribe(source, duration):
     atomic_json(source.with_suffix(".transcript.json"), dict(source=identity, words=words))
 
 
+def run(source, duration, auto):
+    if auto:
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count():
+            try:
+                transcribe(source, duration, "cuda")
+                return
+            except (ValueError, RuntimeError, OSError, MemoryError):
+                print("GPU unavailable, retrying on CPU...", flush=True)
+    transcribe(source, duration, "cpu")
+
+
 if __name__ == "__main__":
-    transcribe(Path(sys.argv[1]), int(sys.argv[2]))
+    run(Path(sys.argv[1]), int(sys.argv[2]), "cpu" not in sys.argv[3:])

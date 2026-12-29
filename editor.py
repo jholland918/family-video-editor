@@ -16,7 +16,7 @@ class Edit:
         if (type(self.start) is not int or type(self.end) is not int
                 or not 0 <= self.start < self.end <= duration):
             raise ValueError("Choose an end time after the start, within the video.")
-        if self.action not in ("Mute", "Blackout"):
+        if self.action not in ("Mute", "Blackout", "Skip"):
             raise ValueError("Unknown edit type.")
         if not audio and self.action == "Mute":
             raise ValueError("This video has no audio track.")
@@ -50,6 +50,8 @@ class Project:
     pending: list[Suggestion] = field(default_factory=list)
     reviewed: set[str] = field(default_factory=set)
 
+    subtitles: tuple = ()
+
     @property
     def file(self):
         return self.source.with_suffix(".family.json")
@@ -70,6 +72,9 @@ class Project:
         if not 0 < duration < 86400000:
             raise ValueError("Expected a video under 24 hours with a known duration.")
         project = cls(source, duration, any(s["codec_type"] == "audio" for s in streams), [])
+        project.subtitles = tuple(
+            (s["index"], s.get("tags", {}).get("language", "unknown"))
+            for s in streams if s.get("codec_name") in {"mov_text", "subrip", "ass", "ssa", "webvtt", "text"})
         if project.file.exists():
             data = json.loads(project.file.read_text(encoding="utf8"))
             if data["version"] != 1 or data["source"] != source.name or data["duration"] != duration:
@@ -91,12 +96,27 @@ class Project:
         for edit in edits:
             edit.validate(self.duration, self.audio)
         edits = sorted(edits)
+        if skips(edits, 0, self.duration) == [(0, self.duration)]:
+            raise ValueError("Leave at least part of the movie outside the skipped ranges.")
         data = dict(version=1, source=self.source.name, duration=self.duration,
                     edits=[asdict(e) for e in edits], reviewed=sorted(reviewed),
                     pending=[asdict(item) for item in pending])
         atomic_json(self.file, data)
         self.pending, self.reviewed = pending, reviewed
         self.edits = edits
+
+
+def skips(edits, start, end):
+    ranges = []
+    for edit in sorted(edits):
+        a, b = max(start, edit.start), min(end, edit.end)
+        if edit.action != "Skip" or a >= b:
+            continue
+        if ranges and a <= ranges[-1][1]:
+            a, b = ranges[-1][0], max(b, ranges[-1][1])
+            ranges.pop()
+        ranges.append((a, b))
+    return ranges
 
 
 def render_args(project, target, preview=None):
@@ -107,7 +127,11 @@ def render_args(project, target, preview=None):
         args += ["-ss", str(start / 1000)]
     args += ["-i", str(project.source), "-map", "0:V:0", "-map", "0:a:0?",
              "-map_metadata", "-1", "-map_chapters", "-1"]
-    args += ["-t", str((end - start) / 1000)]
+    cuts = skips(project.edits, start, end)
+    remaining = end - start - sum(b - a for a, b in cuts)
+    if remaining <= 0:
+        raise ValueError("This range is entirely skipped. Preview the surrounding scene instead.")
+    args += ["-t", str(remaining / 1000)]
 
     def condition(action):
         return "+".join(
@@ -116,17 +140,26 @@ def render_args(project, target, preview=None):
 
     black = condition("Blackout")
     mute = condition("Mute")
-    if black:
-        args += ["-vf", f"drawbox=color=black:t=fill:enable='{black}'"]
-    if black or preview:
+    video = [f"drawbox=color=black:t=fill:enable='{black}'"] if black else []
+    audio = [f"volume=0:enable='{mute}'"] if mute else []
+    if cuts:
+        # Evaluate every edit in source time. Close gaps only after applying filters.
+        drop = condition("Skip")
+        shift = "+".join(f"gte(T,{(b-start)/1000})*{(b-a)/1000}" for a, b in cuts)
+        video += [f"select='not({drop})'", f"setpts='PTS-({shift})/TB'"]
+        audio += ["asetnsamples=n=128:p=0", f"aselect='not({drop})'",
+                  f"asetpts='PTS-({shift})/TB'"]
+        args += ["-fps_mode", "vfr"]
+    if video:
+        args += ["-vf", ",".join(video)]
+    if video or preview:
         args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
     else:
         args += ["-c:v", "copy"]
-    if mute:
-        args += ["-af", f"volume=0:enable='{mute}'"]
-    if mute or preview:
+    if audio and project.audio:
+        args += ["-af", ",".join(audio)]
+    if audio or preview:
         args += ["-c:a", "aac", "-b:a", "192k"]
     else:
         args += ["-c:a", "copy"]
     return args + [str(target)]
-

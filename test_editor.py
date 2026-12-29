@@ -94,10 +94,11 @@ def test_silent_video(movie):
     silent = Project.open(path)
     with pytest.raises(ValueError):
         silent.save([Edit(200, 500, "Mute")])
-    silent.save([Edit(200, 500, "Blackout")])
+    silent.save([Edit(200, 500, "Blackout"), Edit(800, 5300, "Skip")])
     dest = path.with_name("hidden.mp4")
     ffmpeg(*render_args(silent, dest))
     assert not Project.open(dest).audio
+    assert abs(Project.open(dest).duration - 1500) < 60
 
 
 def test_live_playback(movie):
@@ -195,6 +196,128 @@ def test_review_and_rescan(movie, monkeypatch):
                 break
         assert not window.scanning and window.status.text() == "Cancelled"
         assert Project.open(movie.source) == window.project
+    finally:
+        window.close()
+        app.processEvents()
+
+
+@pytest.mark.parametrize("span", [None, (500, 5500)])
+def test_skip_timing(movie, span):
+    from editor import skips
+    movie.save([Edit(1000, 2000, "Skip"), Edit(1500, 2500, "Skip"),
+                Edit(3000, 3500, "Skip"), Edit(4000, 4900, "Mute"),
+                Edit(4100, 4800, "Blackout")])
+    assert skips(movie.edits, 0, 6000) == [(1000, 2500), (3000, 3500)]
+    target = movie.source.with_name("cut.mp4")
+    ffmpeg(*render_args(movie, target, span))
+    assert abs(Project.open(target).duration - (3000 if span else 4000)) < 60
+    for position, filtered in [(1.7, False), (2.3, True), (2.95, False)]:
+        seek = ("-ss", str(position - (0.5 if span else 0)), "-i", target)
+        samples = ffmpeg(*seek, "-t", "0.1", "-f", "s16le", "-")
+        frame = ffmpeg(*seek, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-")
+        assert (max(array("h", samples)) < 100) == filtered
+        assert (max(frame) < 10) == filtered
+    with pytest.raises(ValueError):
+        movie.save([Edit(0, 6000, "Skip")])
+
+
+def test_speech_fallback(monkeypatch):
+    import ctranslate2
+    import speech
+    attempts = []
+
+    def transcribe(path, duration, device):
+        attempts.append(device)
+        if device == "cuda":
+            raise RuntimeError("CUDA libraries unavailable")
+
+    monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 1)
+    monkeypatch.setattr(speech, "transcribe", transcribe)
+    speech.run("sample", 2000, True)
+    assert attempts == ["cuda", "cpu"]
+
+
+def test_phase_three(movie, monkeypatch):
+    import json
+    import filters
+    import speech
+    from editor import atomic_json
+    from main import QApplication, Window, QMessageBox, Qt
+    from PySide6.QtTest import QTest
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    settings = movie.source.with_suffix(".settings.json")
+    monkeypatch.setattr(filters, "SETTINGS", settings)
+    atomic_json(settings, dict(words=["example"], padding=175))
+    errors = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: errors.append(args[-1]))
+    srt = movie.source.with_suffix(".srt")
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nAn <i>example</i>.\n\n"
+                   "2\n00:00:04,000 --> 00:00:05,000\nAnother example!\n", encoding="utf8")
+    embedded = movie.source.with_name("subbed.mp4")
+    ffmpeg("-i", movie.source, "-i", srt, "-c", "copy", "-c:s", "mov_text", embedded)
+    window = Window()
+    window.show()
+
+    def wait_until(done):
+        for _ in range(200):
+            QTest.qWait(25)
+            if done():
+                break
+        assert not errors
+        assert done()
+
+    try:
+        window.load(movie.source)
+        dialog = filters.Filters(window)
+        assert dialog.padding.value() == 175
+        monkeypatch.setattr(filters.QInputDialog, "getText", lambda *a: ("Kids", True))
+        dialog.duplicate()
+        dialog.padding.setValue(100)
+        dialog.sources.setCurrentIndex(1)
+        dialog.only.setChecked(True)
+        dialog.accept()
+        saved = json.loads(settings.read_text())
+        assert saved["profiles"]["Family"]["padding"] == 175
+        assert saved["profiles"]["Kids"]["padding"] == 100
+        window.start_scan(dialog.settings)
+        wait_until(lambda: not window.work and bool(window.wave.samples))
+        assert window.reviewing and len(window.project.pending) == 2
+        assert window.track.selection == (900, 2100)
+        from PySide6.QtCore import QPoint
+        handle = QPoint(window.wave.x(900), 10)
+        QTest.mousePress(window.wave, Qt.LeftButton, pos=handle)
+        QTest.mouseMove(window.wave, QPoint(window.wave.x(750), 10))
+        QTest.mouseRelease(window.wave, Qt.LeftButton, pos=handle)
+        assert abs(window.track.selection[0] - 750) < 12
+        window.select(900, 2100)
+        window.save.click()
+        assert window.project.edits == [Edit(900, 2100, "Mute")]
+        window.undo.click()
+        assert not window.project.edits and len(window.project.pending) == 2
+        window.redo.click()
+        assert Project.open(movie.source).edits == [Edit(900, 2100, "Mute")]
+        window.load(embedded)
+        assert not window.undo.isEnabled()
+        atomic_json(embedded.with_suffix(".transcript.json"),
+                    dict(source=speech.fingerprint(embedded), words=[["example", 1200, 1500]]))
+        window.start_scan(dict(words=["example"], padding=0, subtitles=window.project.subtitles[0][0]))
+        wait_until(lambda: not window.work)
+        assert [(m.start, m.end) for m in window.project.pending] == [(1200, 1500), (4000, 5000)]
+        window.tabs.setCurrentIndex(0)
+        window.select(400, 2000)
+        QTest.keyClick(window, Qt.Key_S)
+        QTest.keyClick(window, Qt.Key_Return)
+        assert window.project.edits == [Edit(400, 2000, "Skip")]
+        window.seek(0)
+        window.toggle()
+        seen = []
+        window.player.positionChanged.connect(seen.append)
+        wait_until(lambda: window.player.position() >= 2000)
+        assert not any(650 < pos < 1900 for pos in seen)
+        window.player.pause()
+        QTest.keyClick(window, Qt.Key_Z, Qt.ControlModifier)
+        assert not window.project.edits
     finally:
         window.close()
         app.processEvents()
