@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt, QTime, QUrl, QProcess, QTimer, Signal
-from PySide6.QtGui import QPixmap, QColor, QPainter, QShortcut, QKeySequence
+from PySide6.QtCore import QSize, Qt, QTime, QUrl, QProcess, QTimer, Signal
+from PySide6.QtGui import QIcon, QPixmap, QColor, QPainter, QShortcut, QKeySequence
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
@@ -128,7 +128,10 @@ class Window(QWidget):
         self.visual_button = button("Scan visuals", self.configure_visual)
         self.visual_button.setToolTip("Find possible nudity locally and review suggested scenes")
         self.export = button("Export copy", self.export_copy, "primary")
-        row(root, QLabel("Family Video Editor", objectName="title"), None,
+        self.logo = QLabel()
+        self.logo.setPixmap(QIcon(str(Path(__file__).with_name("FamilyVideoEditor.png"))).pixmap(
+            QSize(36, 36), self.devicePixelRatioF()))
+        row(root, self.logo, QLabel("Family Video Editor", objectName="title"), None,
             self.open_button, self.scan, self.visual_button, self.export)
         self.body = QWidget()
         root.addWidget(self.body, 1)
@@ -140,6 +143,7 @@ class Window(QWidget):
 
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
+        self.audio_muted = False
         self.player.setAudioOutput(self.audio)
         self.video = QVideoWidget()
         self.player.setVideoOutput(self.video)
@@ -443,7 +447,10 @@ class Window(QWidget):
         # Rendered clips already contain the filters and use a different time origin.
         enabled = self.filtered.isChecked() and not self.preview
         active = {e.action for e in self.project.edits if enabled and e.start <= ms < e.end}
-        self.audio.setMuted("Mute" in active or "Skip" in active)
+        muted = "Mute" in active or "Skip" in active
+        if muted != self.audio_muted:
+            self.audio.setMuted(muted)
+            self.audio_muted = muted
         effect = None
         if self.shielded and not self.preview:
             screen = self.shield
@@ -1032,7 +1039,13 @@ class Window(QWidget):
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        import ctypes
+        # Give the editor its own taskbar group instead of sharing pythonw's icon.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FamilyVideoEditor.Desktop")
     app = QApplication(sys.argv)
+    app.setApplicationName("Family Video Editor")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("FamilyVideoEditor.ico"))))
     app.setStyle("Fusion")
     app.setStyleSheet(Path(__file__).with_name("theme.qss").read_text())
     window = Window()
