@@ -14,6 +14,7 @@ class Edit:
     start: int
     end: int
     action: str
+    phrase: str = field(default="", compare=False)
 
     def validate(self, duration, audio):
         if (type(self.start) is not int or type(self.end) is not int
@@ -103,11 +104,14 @@ class Project:
             data = json.loads(project.file.read_text(encoding="utf8"))
             if data["version"] != 1 or data["source"] != source.name or data["duration"] != duration:
                 raise ValueError(f"Project does not match this video. Check {project.file.name}.")
+            project.notes = data.get("notes", [])
             for item in data["edits"]:
                 edit = Edit(**item)
                 edit.validate(duration, project.audio)
                 project.edits.append(edit)
-            project.notes = data.get("notes", [])
+            # Older projects stored words only in approval and missed-detection notes.
+            if any("phrase" not in item for item in data["edits"]):
+                project.recover_phrases(data["edits"])
             project.reviewed = set(data.get("reviewed", []))
             for item in data.get("pending", []):
                 if item.get("original_times") is not None:
@@ -116,6 +120,23 @@ class Project:
                 Edit(suggestion.start, suggestion.end, suggestion.action).validate(duration, project.audio)
                 project.pending.append(suggestion)
         return project
+
+    def recover_phrases(self, saved_edits):
+        matches = [[] for edit in self.edits]
+        for note in self.notes:
+            if (note.get("category") != "Language" or not note.get("phrase")
+                    or note.get("kind") not in ("Confirmed", "Timing correction", "Missed")):
+                continue
+            # Confirmed notes may omit the automatic padding around the word.
+            a, b = note["start"], note["end"]
+            candidates = [i for i, edit in enumerate(self.edits)
+                          if edit.action in ("Mute", "Skip") and edit.start <= a < b <= edit.end
+                          and (note["kind"] == "Confirmed" or (edit.start, edit.end) == (a, b))]
+            if len(candidates) == 1:
+                matches[candidates[0]].append(note["phrase"])
+        for i, phrases in enumerate(matches):
+            if len(phrases) == 1 and "phrase" not in saved_edits[i]:
+                self.edits[i] = replace(self.edits[i], phrase=phrases[0])
 
     def save(self, edits, pending=None, reviewed=None, notes=None):
         notes = self.notes if notes is None else notes

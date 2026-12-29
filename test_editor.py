@@ -11,6 +11,11 @@ def ffmpeg(*args):
     return subprocess.check_output(["ffmpeg", "-v", "error", *args])
 
 
+@pytest.fixture(autouse=True)
+def local_preferences(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.PREFERENCES", tmp_path / "playback.ini")
+
+
 @pytest.fixture
 def movie(tmp_path):
     source = tmp_path / "sample movie.mp4"
@@ -179,6 +184,7 @@ def test_review_and_rescan(movie, monkeypatch):
         window.approve.click()
         saved = Project.open(movie.source)
         assert saved.edits == [manual, Edit(950, 1820, "Mute")]
+        assert saved.edits[1].phrase == "test"
         assert len(saved.pending) == 1
         window.load(movie.source)
         window.tabs.setCurrentIndex(1)
@@ -627,6 +633,194 @@ def test_review_timing_on_blur(movie):
         window.approve.click()
         note = window.project.notes[-1]
         assert (note["kind"], note["start"], note["end"]) == ("Confirmed", 500, 800)
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_live_mute_loop(movie, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QPoint, Qt, QTime
+    from PySide6.QtTest import QTest
+    from editor import Suggestion
+    from main import QApplication, Window, EventDialog
+    import mute_loop
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    window.show()
+    window.activateWindow()
+    loop = window.loop
+
+    def key(code):
+        QTest.keyClick(window.focusWidget() or window, code)
+        app.processEvents()
+
+    def wait_for(condition):
+        for _ in range(250):
+            QTest.qWait(10)
+            if condition():
+                return
+        pytest.fail(f"{window.mode.text()} at {window.player.position()} ms")
+
+    try:
+        window.load(movie.source)
+        wait_for(lambda: window.player.duration())
+        assert not loop.isVisible()
+        window.replace_queue([Suggestion("500-1200:first", 500, 1200, "first", "one"),
+                              Suggestion("4800-5500:last", 4800, 5500, "last", "two"),
+                              Suggestion("visual", 5500, 5800, "scene", "three", "Blackout")], set(), False)
+        assert loop.isVisible() and loop.gap.value() == 0.5
+        key(Qt.Key_L)
+        assert loop.active and not window.work
+        wait_for(window.audio.isMuted)
+        key(Qt.Key_Q)
+        assert not loop.proposed
+        window.player.setPosition(800)
+        assert not window.audio.isMuted()
+        key(Qt.Key_W)
+        assert loop.proposed and not window.work
+        key(Qt.Key_Space)
+        assert not window.player.isPlaying()
+        key(Qt.Key_Space)
+        assert window.player.isPlaying()
+        window.player.setPosition(3150)
+        wait_for(loop.wait.isActive)
+        assert loop.wait.interval() == 500 and not window.player.isPlaying()
+        wait_for(window.player.isPlaying)
+        assert window.player.position() < 500
+
+        window.player.setPosition(3150)
+        wait_for(loop.wait.isActive)
+        wave = window.wave
+        QTest.mousePress(wave, Qt.LeftButton, pos=QPoint(wave.x(500), 5))
+        QTest.mouseMove(wave, QPoint(wave.x(350), 5))
+        QTest.qWait(550)
+        assert not window.player.isPlaying() and not loop.wait.isActive()
+        QTest.mouseRelease(wave, Qt.LeftButton, pos=QPoint(wave.x(350), 5))
+        assert window.player.isPlaying() and abs(window.track.selection[0] - 350) < 15
+        assert not window.project.edits
+        window.end.setFocus()
+        window.end.setTime(QTime.fromMSecsSinceStartOfDay(1500))
+        assert not window.player.isPlaying()
+        window.items.setFocus()
+        assert window.player.isPlaying() and loop.ending == 3500
+        loop.gap.setValue(0.2)
+        another = mute_loop.MuteLoop(window)
+        assert another.gap.value() == 0.2
+        another.deleteLater()
+        key(Qt.Key_R)
+        assert not loop.active
+        wait_for(lambda: window.preview and window.player.duration())
+        window.player.pause()
+        # The fixture has a continuous tone. Both samples are inside the
+        # expanded timing but outside the scanned suggestion.
+        for offset in ("0.42", "1.35"):
+            pcm = ffmpeg("-ss", offset, "-i", window.clip, "-t", "0.05", "-f", "s16le", "-")
+            assert max(map(abs, array("h", pcm))) < 10
+        key(Qt.Key_Escape)
+        wait_for(lambda: not window.preview and window.pending_seek is None)
+        loop.button.click()
+        key(Qt.Key_Escape)
+        assert not loop.active and not window.player.isPlaying()
+        loop.button.click()
+        window.approve.click()
+        assert not loop.active and not window.player.isPlaying()
+        loop.button.click()
+        window.player.setPosition(5950)
+        wait_for(loop.wait.isActive)
+        wait_for(window.player.isPlaying)
+        assert 2750 <= window.player.position() < 3500
+        monkeypatch.setattr(EventDialog, "exec", accept_no_reason)
+        window.reject.click()
+        assert not loop.active and not loop.isVisible() and window.shielded
+        key(Qt.Key_L)
+        assert not loop.active
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_edit_word_survives_update_and_reopen(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from editor import Suggestion
+    from main import QApplication, Window
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    try:
+        window.load(movie.source)
+        window.replace_queue([Suggestion("500-700:hello", 400, 800, "hello", "context")], set(), False)
+        window.approve.click()
+        assert "hello" in window.items.item(0).text()
+        window.items.setCurrentRow(0)
+        window.select(350, 850)
+        window.save.click()
+        window.load(movie.source)
+        text = window.items.item(0).text()
+        assert all(value in text for value in ("Mute", "hello", "00:00:00.350", "00:00:00.850"))
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_legacy_edit_words(movie):
+    import json
+    from benchmark import event
+    from editor import atomic_json
+    movie.save([Edit(400, 800, "Mute"), Edit(900, 1300, "Mute"), Edit(1500, 2000, "Mute")],
+               notes=[event(500, 700, "hello"), event(900, 1300, "second", "Timing correction"),
+                      event(1550, 1600, "one"), event(1700, 1800, "two"),
+                      event(500, 700, "ignored", "False alarm")])
+    data = json.loads(movie.file.read_text(encoding="utf8"))
+    for edit in data["edits"]:
+        del edit["phrase"]
+    atomic_json(movie.file, data)
+    restored = Project.open(movie.source)
+    assert [edit.phrase for edit in restored.edits] == ["hello", "second", ""]
+
+
+def test_mask_words(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from editor import Suggestion
+    from main import QApplication, Window
+    from PySide6.QtCore import QTime
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    try:
+        window.load(movie.source)
+        phrases = ["ass", "bitch", "son of a bitch"]
+        expected = ["a**", "b****", "s** ** * *****"]
+        suggestions = [Suggestion(str(i), 1000*i, 1000*i+500, phrase, f"other bitch [{phrase}]")
+                       for i, phrase in enumerate(phrases)]
+        window.replace_queue(suggestions, set(), False)
+        window.items.setCurrentRow(2)
+        window.select(2100, 2600)
+        window.mask_words.click()
+        assert window.items.currentRow() == 2 and window.track.selection == (2100, 2600)
+        for i, masked in enumerate(expected):
+            assert window.items.item(i).text().endswith(masked)
+            assert window.items.item(i).toolTip() == masked
+        assert window.hint.text().endswith(expected[2])
+        assert "bitch" not in window.hint.text()
+        window.start.setTime(QTime.fromMSecsSinceStartOfDay(2150))
+        window.finish_timing()
+        assert window.items.item(2).text().endswith(expected[2])
+        window.approve.click()
+        window.tabs.setCurrentIndex(0)
+        assert expected[2] in window.items.item(0).text()
+        assert "bitch" not in window.items.item(0).toolTip()
+        saved = Project.open(movie.source)
+        assert saved.edits[0].phrase == saved.notes[0]["phrase"] == phrases[2]
+        window.preferences.sync()
+        window.close()
+        window = Window()
+        window.load(movie.source)
+        assert window.mask_words.isChecked()
+        assert expected[2] in window.items.item(0).text()
+        window.mask_words.click()
+        assert phrases[2] in window.items.item(0).text()
+        window.tabs.setCurrentIndex(1)
+        assert window.items.item(0).text().endswith(phrases[0])
+        assert suggestions[0].context in window.hint.text()
     finally:
         window.close()
         app.processEvents()

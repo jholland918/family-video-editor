@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget
 class Waveform(QWidget):
     seek = Signal(int)
     select = Signal(int, int)
+    trim_finished = Signal()
 
     def __init__(self):
         super().__init__()
@@ -27,6 +28,7 @@ class Waveform(QWidget):
         self.samples = []
         self.peaks = []
         self.anchor = None
+        self.trimming = False
 
     def open(self, project):
         self.project = project
@@ -44,9 +46,9 @@ class Waveform(QWidget):
         self.timer.start()
         self.update()
 
-    def follow(self, ms):
+    def follow(self, ms, *, scroll=True):
         self.position = ms
-        if self.project and self.project.audio and self.anchor is None:
+        if scroll and self.project and self.project.audio and self.anchor is None:
             if not self.start <= ms <= self.start + self.length:
                 self.center(ms)
         self.update()
@@ -125,6 +127,7 @@ class Waveform(QWidget):
 
     def mousePressEvent(self, event):
         edge = self.edge(event)
+        self.trimming = edge is not None
         ms = self.time_at(event)
         self.anchor = self.selection[1-edge] if edge is not None else ms
         self.seek.emit(ms)
@@ -134,8 +137,11 @@ class Waveform(QWidget):
             self.setCursor(Qt.SizeHorCursor if self.edge(event) is not None else Qt.CrossCursor)
             return
         ms = self.time_at(event)
+        self.trimming = True
         self.select.emit(min(ms, self.anchor), max(ms, self.anchor))
         self.seek.emit(ms)
 
     def mouseReleaseEvent(self, event):
         self.anchor = None
+        if self.trimming:
+            self.trim_finished.emit()

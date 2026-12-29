@@ -4,14 +4,14 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QSize, Qt, QTime, QUrl, QProcess, QTimer, Signal
+from PySide6.QtCore import QSettings, QSize, Qt, QTime, QUrl, QProcess, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap, QColor, QPainter, QShortcut, QKeySequence
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QFileDialog, QMessageBox,
     QHBoxLayout, QVBoxLayout, QGridLayout, QListWidget, QListWidgetItem, QTimeEdit,
-    QStackedWidget, QFrame, QProgressBar, QComboBox, QCheckBox, QTabBar, QSizePolicy,
+    QStackedWidget, QFrame, QProgressBar, QComboBox, QCheckBox, QTabBar, QSizePolicy, QToolTip,
 )
 
 from filters import Filters
@@ -21,14 +21,21 @@ from editor import Edit, Project, render_args, skips, VISUAL_ACTIONS
 from visual_dialog import VisualDialog
 import visual
 from waveform import Waveform
+from mute_loop import MuteLoop
 import captions
 import benchmark as bench
 from feedback import EventDialog, surrounding
 from workbench import Workbench
 
+PREFERENCES = Path(__file__).with_name("playback.local.ini")
 FORMAT = "HH:mm:ss.zzz"
 COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff", "Skip": "#ff947a",
           "Blur": "#78bcff", "Pixelate": "#e49ae8"}
+
+
+def masked_phrase(phrase):
+    first = next((i for i, char in enumerate(phrase) if char.isalpha()), None)
+    return "".join(char if i == first or char == " " else "*" for i, char in enumerate(phrase))
 
 
 def stamp(ms):
@@ -137,6 +144,12 @@ class Window(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 18, 24, 18)
         root.setSpacing(16)
+        self.preferences = QSettings(str(PREFERENCES), QSettings.IniFormat, self)
+        self.mask_words = QCheckBox("Mask words")
+        self.mask_words.setFocusPolicy(Qt.NoFocus)
+        self.mask_words.setToolTip("Show only the first letter of each phrase in Edits and Review")
+        self.mask_words.setChecked(self.preferences.value("maskWords", False, type=bool))
+        self.mask_words.toggled.connect(self.toggle_mask)
         self.open_button = button("Open MP4", self.choose)
         self.scan = button("Scan language", self.configure_scan)
         self.scan.setToolTip("Customize words and scan English dialogue locally")
@@ -147,7 +160,7 @@ class Window(QWidget):
         self.logo.setPixmap(QIcon(str(Path(__file__).with_name("FamilyVideoEditor.png"))).pixmap(
             QSize(36, 36), self.devicePixelRatioF()))
         row(root, self.logo, QLabel("Family Video Editor", objectName="title"), None,
-            self.open_button, self.scan, self.visual_button, self.export)
+            self.mask_words, self.open_button, self.scan, self.visual_button, self.export)
         self.body = QWidget()
         root.addWidget(self.body, 1)
         split = QHBoxLayout(self.body)
@@ -207,11 +220,13 @@ class Window(QWidget):
         self.zoom.addItems(["4 seconds", "12 seconds", "30 seconds", "60 seconds"])
         self.zoom.setCurrentIndex(1)
         self.zoom.currentIndexChanged.connect(self.zoom_wave)
+        self.loop = MuteLoop(self)
         self.wave = Waveform()
+        self.wave.trim_finished.connect(self.loop.restart)
         self.wave.seek.connect(self.seek)
         self.wave.select.connect(self.select)
         self.wave.hide()
-        row(detail, self.undo, self.redo, None, QLabel("Audio detail"), self.zoom,
+        row(detail, self.undo, self.redo, None, self.loop, QLabel("Audio detail"), self.zoom,
             button("Center", lambda: self.wave.center(self.track.position)))
         detail.addWidget(self.wave)
         self.detail.hide()
@@ -250,8 +265,8 @@ class Window(QWidget):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         self.replay = review_button("Q", "Original", self.replay_dialogue)
-        self.proposed = review_button("W", "Proposed", self.preview_edit)
-        self.proposed.setToolTip("Preview the proposed edit with saved edits (W or R)")
+        self.proposed = review_button("W", "Proposed", self.play_proposal)
+        self.proposed.setToolTip("Play proposed edit (W). Render a one-time preview (R).")
         self.approve = review_button("A", "Approve", self.commit, "primary")
         self.reject = review_button("D", "Reject", self.record_feedback)
         self.reject.setToolTip("Choose a reason or reject without feedback (D)")
@@ -323,7 +338,7 @@ class Window(QWidget):
         shortcuts = {
             "Ctrl+Z": self.undo.click, "Ctrl+Y": self.redo.click,
             "Ctrl+Shift+Z": self.redo.click, "F": self.filtered.click,
-            "R": lambda: (self.proposed if self.reviewing else self.review).click(),
+            "R": self.preview_edit,
             "Return": lambda: (self.approve if self.reviewing else self.save).click(),
             "Delete": lambda: (self.reject if self.reviewing else self.remove).click(),
             "M": lambda: self.action.setCurrentText("Mute"),
@@ -338,6 +353,7 @@ class Window(QWidget):
             shortcut.activated.connect(lambda fn=callback, k=key: self.run_shortcut(k, fn))
 
     def open_help(self, topic=None):
+        self.loop.stop()
         if self.player.isPlaying():
             self.player.pause()
         show_help(self, topic)
@@ -356,6 +372,13 @@ class Window(QWidget):
 
     def run_shortcut(self, key, callback):
         if self.project and not self.preview and not self.work:
+            if key == "R" and not (self.proposed if self.reviewing else self.review).isEnabled():
+                return
+            if self.loop.gap.hasFocus() and key in ("Return", "Delete"):
+                if key == "Return":
+                    self.loop.gap.interpretText()
+                    self.items.setFocus()
+                return
             if isinstance(self.focusWidget(), QTimeEdit):
                 if key == "Delete":
                     return
@@ -369,6 +392,7 @@ class Window(QWidget):
         self.wave.center(self.track.selection[0] if self.items.currentRow() >= 0 else self.track.position)
 
     def open_workbench(self):
+        self.loop.stop()
         self.player.pause()
         try:
             dialog = Workbench(self, self.project, self.track.selection)
@@ -492,7 +516,7 @@ class Window(QWidget):
             self.clock.setText(f"{stamp(ms)}  /  {stamp(duration)}")
             if not self.preview:
                 self.track.position = ms
-                self.wave.follow(ms)
+                self.wave.follow(ms, scroll=not self.loop.active)
                 self.apply_edits(ms)
                 self.track.update()
 
@@ -515,8 +539,13 @@ class Window(QWidget):
         if not self.project:
             return
         # Rendered clips already contain the filters and use a different time origin.
-        enabled = self.filtered.isChecked() and not self.preview
+        looping = self.loop.active
+        enabled = (self.filtered.isChecked() or (looping and self.loop.proposed)) and not self.preview
         active = {e.action for e in self.project.edits if enabled and e.start <= ms < e.end}
+        if looping and self.loop.proposed:
+            start, end = self.track.selection
+            if start <= ms < end:
+                active.add("Mute")
         muted = "Mute" in active or "Skip" in active
         if muted != self.audio_muted:
             self.audio.setMuted(muted)
@@ -554,11 +583,16 @@ class Window(QWidget):
                                [("Mute", "MUTED"), ("Blackout", "BLACKOUT"), ("Skip", "SKIP"),
                                 ("Blur", "BLUR"), ("Pixelate", "PIXELATED")]
                                if action in active) or "FILTERED"
+        if looping:
+            source = "PROPOSED" if self.loop.proposed else "ORIGINAL"
+            label = f"LOOP  /  {source}" + ("  /  MUTED" if muted else "")
         self.mode.setText(label)
 
     def toggle(self):
         if self.project and not self.work:
-            if self.player.isPlaying():
+            if self.loop.active:
+                self.loop.toggle_playback()
+            elif self.player.isPlaying():
                 self.player.pause()
             else:
                 if self.filtered.isChecked() and not self.preview:
@@ -581,18 +615,24 @@ class Window(QWidget):
             self.original()
 
     def seek(self, ms):
+        if self.loop.active:
+            self.loop.pause()
+        else:
+            self.player.pause()
         if self.player.mediaStatus() == QMediaPlayer.MediaStatus.LoadingMedia:
             self.pending_seek = ms
             self.position(ms)
             return
-        self.player.pause()
         self.player.setPosition(ms)
 
     def mark(self, field):
         if self.project and not self.work and not self.preview:
             field.setTime(QTime.fromMSecsSinceStartOfDay(self.player.position()))
+            self.loop.restart()
 
     def highlight(self):
+        if self.loop.active and (self.start.hasFocus() or self.end.hasFocus()):
+            self.loop.pause()
         self.track.selection = tuple(f.time().msecsSinceStartOfDay() for f in (self.start, self.end))
         self.wave.selection = self.track.selection
         self.wave.update()
@@ -610,6 +650,7 @@ class Window(QWidget):
                 or self.initial_times == times):
             return
         proposal = self.project.pending[index]
+        self.loop.restart()
         if times == (proposal.start, proposal.end):
             self.initial_times = times
             return
@@ -625,7 +666,7 @@ class Window(QWidget):
             self.status.setText(f"Could not save timing: {exc}")
             return
         self.initial_times = times
-        self.items.item(index).setText(f"{stamp(start)}    {proposal.phrase}")
+        self.update_item(index)
         self.status.setText("Timing saved. Suggestion still pending review.")
 
     def new(self):
@@ -639,6 +680,9 @@ class Window(QWidget):
         return self.tabs.currentIndex() == 1
 
     def pick(self, index):
+        self.loop.stop()
+        self.loop.setVisible(self.reviewing and index >= 0 and self.project.audio
+                             and not self.project.pending[index].visual)
         self.remove.setEnabled(index >= 0)
         if self.reviewing:
             self.review_bar.setEnabled(index >= 0)
@@ -653,7 +697,7 @@ class Window(QWidget):
                 self.replay.setText("Show original" if item.visual else "Original")
                 self.replay.setToolTip("Show or hide the original scene (Q)" if item.visual
                                        else "Play without the proposal from two seconds before it (Q)")
-                self.hint.setText(("Visual  /  " if item.visual else "Pending mute  /  ") + item.context)
+                self.update_review_hint(index)
                 self.select(item.start, item.end)
                 self.seek(max(0, item.start - 2000))
                 self.wave.center(item.start)
@@ -669,6 +713,7 @@ class Window(QWidget):
             self.wave.center(e.start)
 
     def refresh(self, index=0):
+        self.loop.stop()
         pending = self.project.pending
         index = min(index, len(pending)-1)
         self.shielded = self.reviewing and bool(pending) and pending[index].visual
@@ -689,26 +734,56 @@ class Window(QWidget):
             control.setVisible(not self.reviewing)
         self.action.setVisible(not self.reviewing)
         self.add.setVisible(not self.reviewing)
+        entries = pending if self.reviewing else self.project.edits
+        for row_index in range(len(entries)):
+            self.items.addItem(QListWidgetItem())
+            self.update_item(row_index)
         if self.reviewing:
-            for proposal in pending:
-                item = QListWidgetItem(f"{stamp(proposal.start)}    {proposal.phrase}")
-                item.setToolTip(proposal.context)
-                item.setForeground(QColor("#c1a4ff" if proposal.visual else "#f8cf75"))
-                self.items.addItem(item)
             self.items.setCurrentRow(index)
             self.items.setFocus()
         else:
             self.hint.setText("Drag on the timeline or mark during playback.")
-            for e in self.project.edits:
-                item = QListWidgetItem(f"{e.action}    {stamp(e.start)} \u2013 {stamp(e.end)}")
-                item.setForeground(QColor(COLORS[e.action]))
-                self.items.addItem(item)
             self.new()
+
+    def toggle_mask(self, checked):
+        self.preferences.setValue("maskWords", checked)
+        QToolTip.hideText()
+        # Relabel in place so playback, draft times and selection stay intact.
+        for index in range(self.items.count()):
+            self.update_item(index)
+        if self.reviewing and self.items.currentRow() >= 0:
+            self.update_review_hint(self.items.currentRow())
+
+    def update_review_hint(self, index):
+        prefix = "Visual" if self.project.pending[index].visual else "Pending mute"
+        self.hint.setText(f"{prefix}  /  {self.items.item(index).toolTip()}")
+
+    def update_item(self, index):
+        item = self.items.item(index)
+        masked = self.mask_words.isChecked()
+        if self.reviewing:
+            proposal = self.project.pending[index]
+            hide = masked and not proposal.visual
+            phrase = masked_phrase(proposal.phrase) if hide else proposal.phrase
+            item.setText(f"{stamp(proposal.start)}    {phrase}")
+            item.setToolTip(phrase if hide else proposal.context)
+            item.setForeground(QColor("#c1a4ff" if proposal.visual else "#f8cf75"))
+        else:
+            edit = self.project.edits[index]
+            phrase = masked_phrase(edit.phrase) if masked else edit.phrase
+            times = f"{stamp(edit.start)} \u2013 {stamp(edit.end)}"
+            label = f"{edit.action}    {phrase}" if phrase else edit.action
+            text = f"{label}    {times}"
+            if phrase and self.items.fontMetrics().horizontalAdvance(text) > self.panel.width() - 64:
+                text = f"{label}\n{times}"
+            item.setText(text)
+            item.setToolTip(text)
+            item.setForeground(QColor(COLORS[edit.action]))
 
     def proposal_edit(self):
         proposal = self.project.pending[self.items.currentRow()]
         action = self.visual_action.currentText() if proposal.visual else "Mute"
-        return Edit(*self.track.selection, action)
+        return Edit(*self.track.selection, action, proposal.phrase if not proposal.visual else "")
 
     def proposal_note(self, kind):
         proposal = self.project.pending[self.items.currentRow()]
@@ -725,11 +800,13 @@ class Window(QWidget):
                            "Nudity" if proposal.visual else "Language", proposal.context)
 
     def record_feedback(self):
+        self.loop.stop()
         self.player.pause()
         if self.reviewing:
             if self.items.currentRow() < 0:
                 return
-            dialog = EventDialog(self, self.project, self.proposal_note("False alarm"), rejecting=True)
+            dialog = EventDialog(self, self.project, self.proposal_note("False alarm"), rejecting=True,
+                                 masked=self.mask_words.isChecked())
             if dialog.exec():
                 self.decide(False, dialog.record)
         else:
@@ -737,7 +814,7 @@ class Window(QWidget):
             category = "Language" if self.action.currentText() == "Mute" else "Nudity"
             context = surrounding(self.project, a, b, self.speech_model)
             item = bench.event(a, b, "", "Missed", category, context)
-            dialog = EventDialog(self, self.project, item, report=True)
+            dialog = EventDialog(self, self.project, item, report=True, masked=self.mask_words.isChecked())
             dialog.action.setCurrentText(self.action.currentText())
             if dialog.exec():
                 try:
@@ -752,6 +829,7 @@ class Window(QWidget):
         dialog.deleteLater()
 
     def decide(self, approve, note=None):
+        self.loop.stop()
         index = self.items.currentRow()
         if index < 0:
             return
@@ -785,7 +863,9 @@ class Window(QWidget):
         edits = self.project.edits.copy()
         index = self.items.currentRow()
         if index >= 0:
-            edits.pop(index)
+            previous = edits.pop(index)
+            if edit:
+                edit = replace(edit, phrase=previous.phrase)
         if edit:
             edits.append(edit)
         try:
@@ -798,6 +878,9 @@ class Window(QWidget):
         self.status.setText(f"Saved  ·  {self.project.file.name}")
 
     def replay_dialogue(self):
+        if self.loop.active:
+            self.loop.restart(proposed=False)
+            return
         if self.project.pending[self.items.currentRow()].visual:
             self.player.pause()
             self.shielded = not self.shielded
@@ -808,7 +891,14 @@ class Window(QWidget):
         self.seek(max(0, self.track.selection[0] - 2000))
         self.player.play()
 
+    def play_proposal(self):
+        if self.loop.active:
+            self.loop.restart()
+        else:
+            self.preview_edit()
+
     def preview_edit(self):
+        self.loop.stop()
         index = self.items.currentRow()
         project = self.project
         if self.reviewing:
@@ -830,6 +920,7 @@ class Window(QWidget):
         self.render(None, (max(0, start - 2000), min(project.duration, end + 2000)), project)
 
     def export_copy(self):
+        self.loop.stop()
         if self.project.pending:
             answer = QMessageBox.question(
                 self, "Pending suggestions",
@@ -885,6 +976,7 @@ class Window(QWidget):
         self.process.start("ffmpeg", args)
 
     def configure_visual(self):
+        self.loop.stop()
         self.player.pause()
         dialog = VisualDialog(self)
         if dialog.exec():
@@ -892,6 +984,7 @@ class Window(QWidget):
         dialog.deleteLater()
 
     def start_visual(self, settings):
+        self.loop.stop()
         self.player.pause()
         self.visual_settings = settings
         try:
@@ -930,12 +1023,14 @@ class Window(QWidget):
         self.refresh(pending.index(proposals[0]) if proposals else 0)
 
     def configure_scan(self):
+        self.loop.stop()
         dialog = Filters(self)
         if dialog.exec():
             self.start_scan(dialog.settings, dialog.reset.isChecked())
         dialog.deleteLater()
 
     def start_scan(self, settings, reset=False):
+        self.loop.stop()
         self.player.pause()
         self.settings = settings
         self.speech_model = settings.get("model", speech.MODEL)
@@ -1119,6 +1214,7 @@ class Window(QWidget):
                 self.work = None
 
     def original(self):
+        self.loop.stop()
         if self.preview:
             self.player.stop()
             self.set_media_source(QUrl.fromLocalFile(str(self.project.source)))
@@ -1140,6 +1236,7 @@ class Window(QWidget):
             self.status.setText(self.project.source.name)
 
     def closeEvent(self, event):
+        self.loop.stop()
         self.frame_timer.stop()
         self.wave.shutdown()
         if self.work:

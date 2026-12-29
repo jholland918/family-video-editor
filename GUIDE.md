@@ -12,6 +12,8 @@
 
 **Want help finding words?** Choose **Scan language**. You can listen to each suggestion before approving it.
 
+**Mask words** in the top toolbar keeps the first letter of each phrase and replaces the remaining letters with asterisks in **Edits** and **Review**. Spaces stay visible. The masked phrase replaces the Review dialogue excerpt, including in tooltips. The editor remembers this setting. Saved words, playback and export are unchanged. Scan settings and Workbench can still show full words.
+
 **Returning to a project?** Open the original MP4. The editor loads saved changes and pending suggestions from the matching project file.
 
 ## Choose an edit
@@ -26,7 +28,7 @@
 
 **To mark a scene**, click **+ New** in **Edits**, drag across the timeline, choose an action and click **Add edit**. You can also press **I** for Start and **O** for End during playback.
 
-For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. To inspect the original scene, uncheck **Apply edits**.
+Approved language edits show the word or phrase beside the action and timestamps in **Edits**. For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. To inspect the original scene, uncheck **Apply edits**.
 
 ## Trim with the waveform
 
@@ -85,13 +87,24 @@ Edit **Start** or **End** and press **Tab** or click away to save the timing. En
 
 **Q · Original** lets you hear the dialogue starting about two seconds before the match. Existing saved edits still follow the **Apply edits** setting.
 
-**W · Proposed** renders a short clip with the proposed timing and saved edits. When it ends, you return to the same suggestion. Press **Esc** to return early. Drag the waveform handles and preview again as needed.
+**W · Proposed** normally renders a short clip with the proposed timing and saved edits. When it ends, you return to the same suggestion. Press **Esc** to return early. Drag the waveform handles and preview again as needed.
 
 - **A · Approve** saves the selected edit and advances to the next suggestion.
 - **D · Reject** opens the decision dialog. Press **Enter** to reject with **No reason**, or choose a reason first. **Esc** cancels.
 - **Undo** reverses a decision. Reopen the original MP4 and select **Review** to resume later.
 
 **Scanning language again** replaces pending language suggestions and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
+
+## Loop a proposed mute
+
+Select a language suggestion in **Review** and click **Loop** beside **Audio detail**, or press **L**. Playback starts about two seconds before the proposed mute and repeats until you stop it. The clip includes up to two seconds after the mute.
+
+- **Gap** sets the silence between plays, from 0 to 5 seconds in 0.1-second steps. The editor remembers your choice. The default is 0.5 seconds.
+- Drag a gold waveform handle to pause. Release it to replay the revised mute. You can also change **Start** or **End** and leave the field to restart playback.
+- **Q** loops the dialogue without the proposed mute. **W** loops the proposal with saved edits. The playback label shows which version you are hearing.
+- **Space** pauses or resumes. **L** or **Esc** exits. Changing suggestions, approving or opening Reject stops the loop.
+
+Live mute timing depends on the player. Press **R** to exit the loop and render a one-time preview with the export filters for a final check. Visual suggestions always use the rendered preview.
 
 ## Filter profiles
 
@@ -206,7 +219,9 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 
 **Delete**  Remove an edit or open the rejection dialog in Review.
 
-**R**  Preview a saved edit or proposal.
+**L**  Toggle live looping for a language suggestion. **Q** and **W** switch between original and proposed playback.
+
+**R**  Render a one-time preview of a saved edit or proposal.
 
 **Esc**  Close help or return from a rendered preview.
 

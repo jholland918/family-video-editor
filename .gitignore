@@ -13,3 +13,4 @@ filters.local.json
 *.reference.json
 *.benchmarks/
 Family Video Editor.lnk
+playback.local.ini

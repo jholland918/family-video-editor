@@ -30,7 +30,7 @@ def surrounding(project, start, end, preferred=speech.MODEL):
 
 
 class EventDialog(QDialog):
-    def __init__(self, parent, project, item, *, report=False, rejecting=False):
+    def __init__(self, parent, project, item, *, report=False, rejecting=False, masked=False):
         super().__init__(parent)
         self.setWindowTitle("Report missed detection" if report else
                             "Reject with reason" if rejecting else "Reference event")
@@ -59,6 +59,10 @@ class EventDialog(QDialog):
         self.phrase = QLineEdit(item["phrase"])
         self.phrase.setPlaceholderText("One occurrence per event")
         self.context = QLineEdit(item["context"])
+        if masked:
+            self.context.setEchoMode(QLineEdit.Password)
+            if item["category"] == "Language":
+                self.phrase.setEchoMode(QLineEdit.Password)
         form.addRow("Word or label", self.phrase)
         form.addRow("Context or note", self.context)
         self.action = QComboBox()
@@ -107,5 +111,5 @@ class EventDialog(QDialog):
                            category=category, kind=self.kind.currentText(),
                            context=self.context.text().strip())
         if self.report:
-            self.edit = Edit(start, end, self.action.currentText())
+            self.edit = Edit(start, end, self.action.currentText(), phrase if category == "Language" else "")
         super().accept()
