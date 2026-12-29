@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Next up is Phase 7, advanced scanning.** Compare combined scans with the individual models in the Workbench.
+**Next up is Phase 7A, a local trial of Scan Themes.** Test a short stretch of familiar dialogue on this computer before building the full parents' guide.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -28,7 +28,7 @@ Establish a repeatable baseline for the current scanners and build reference dat
 - [x] Add a separate workbench view to compare runs side by side, jump to disagreements, preview them and record corrections.
 - [x] Save run settings, model versions, hardware, processing time, review time and results so changes can be compared over time.
 
-**First milestone delivered.** The CPU baseline runs `small.en` on verified speech excerpts and scores multiple padding values against the same recognition pass. Compare results and listen to the original, A or B without changing movie edits. Visual examples can be recorded now. Visual scoring is planned for Phase 8.
+**First milestone delivered.** The CPU baseline runs `small.en` on verified speech excerpts and scores multiple padding values against the same recognition pass. Compare results and listen to the original, A or B without changing movie edits. Visual examples can be recorded now. Visual scoring is planned for Phase 9.
 
 ### How to judge improvements
 
@@ -70,7 +70,56 @@ All four CPU models found four target words with zero false alarms on a 12.6-sec
 
 Keep small.en and fixed padding as defaults. This short clip is a workflow check. Evaluate real movie excerpts and listen for leakage before changing defaults or adding WhisperX. The latter remains conditional because the simpler strategies achieved full interval coverage in this test.
 
-## Phase 7. Advanced scanning
+## Phase 7. Scan Themes
+
+Build a personal parents' guide that helps you decide what to watch, preview, discuss or edit. Keep findings separate from the Review queue. Only an explicit decision to save an edit changes the movie project.
+
+### 7A. Try local models on familiar dialogue
+
+- [ ] Connect to an optional local Ollama installation from Python. List installed models and explain how to get started if Ollama or a model is missing. Keep the rest of the editor usable without either.
+- [ ] Use the Workbench or a small command-line trial to compare Qwen3 4B and 8B on the same cached transcript excerpt, as hardware permits. Request structured JSON and validate it in Python.
+
+**Check.** Try a known concern and a harmless exchange that uses similar words. Inspect the evidence, elapsed time and memory use before choosing a model or investing in a full scan.
+
+### 7B. Find scenes and verify the evidence
+
+- [ ] Group timestamped Whisper words or subtitle cues into numbered segments. Analyze overlapping windows of roughly three to five minutes.
+- [ ] Require each finding to cite segment IDs from its window. Look up the actual dialogue and timestamps in Python. Reject invalid references and merge duplicate findings across windows.
+- [ ] Cache results in `Movie.themes.json`. Check the transcript, model, theme settings and prompt version before reuse. Keep private results out of Git.
+
+**Check.** A conversation spanning two windows appears once with a playable time range. A made-up segment ID produces no finding. An unchanged repeat scan reuses the cache.
+
+### 7C. Set family preferences
+
+- [ ] Offer theme categories with individual sensitivity settings, an off switch and custom instructions. Keep these independent of the manual edit categories.
+- [ ] Save preferences locally in `themes.local.json` and exclude it from Git. Allow specific requests such as “Flag dialogue that gives away the secret about Santa.”
+- [ ] Describe how the dialogue treats a topic, including when the meaning is unclear. Distinguish neutral mentions of beliefs, identities or relationships from hostility or explicit discussion.
+
+**Check.** Changing a preference updates the relevant findings without rerunning Whisper or changing saved edits.
+
+### 7D. Review findings and preview scenes
+
+- [ ] Add **Scan themes** with progress and cancellation. Show each finding's category, severity, explanation, supporting dialogue and uncertainty. Explain that silent events, tone and sarcasm can be missed.
+- [ ] Offer **Preview scene**, **Reviewed** and **Dismiss**. Respect **Mask words** when displaying dialogue.
+- [ ] Let **Create edit** open the existing Add edit dialog with suggested timing, category, label and notes. Let the user adjust everything before saving.
+
+**Check.** Preview and dismiss a finding, then create an edit from another. Only the saved edit appears in Edits. Canceling the dialog leaves the project unchanged.
+
+### 7E. Summarize the movie
+
+- [ ] Use a second pass over segment summaries and verified findings to distinguish isolated incidents, recurring themes and central plot elements. Report frequency separately from severity.
+- [ ] Start with a spoiler-safe overview. Let the user reveal details and jump from each summary to the supporting scenes. Clearly flag incomplete coverage.
+
+**Check.** A parent can see whether bullying recurs without revealing the ending, then open the relevant scenes to judge the context.
+
+### 7F. Check accuracy and performance
+
+- [ ] Compare results on familiar movies with manually reviewed scenes. Record missed concerns, false alarms, unsupported interpretations and duplicates.
+- [ ] Compare models, window sizes and prompts using scan time, peak memory and hands-on review time alongside accuracy.
+
+**Check.** Choose defaults based on how reliably they surface known concerns and how much time the family spends reviewing them.
+
+## Phase 8. Advanced language scanning
 
 Offer a simple choice between shorter scans and more thorough coverage.
 
@@ -80,7 +129,7 @@ Offer a simple choice between shorter scans and more thorough coverage.
 
 **Check.** Compare all three modes on the same references. Show any reduction in misses alongside extra processing time, false alarms and review time.
 
-## Phase 8. Improved visual detection
+## Phase 9. Improved visual detection
 
 Make visual boundaries easier to review and measure coverage beyond nudity.
 
@@ -91,16 +140,15 @@ Make visual boundaries easier to review and measure coverage beyond nudity.
 
 **Check.** Compare each change against the existing NudeNet workflow by category. Measure how often a user has to correct the proposed scene boundaries.
 
-## Phase 9. Experimental intelligence
+## Phase 10. Experimental intelligence
 
 Investigate persistent misses that simpler methods have not resolved.
 
 - [ ] Test dialogue isolation on examples with music, background noise or overlapping voices.
-- [ ] Evaluate local language models for context-dependent dialogue beyond dictionary matches.
 - [ ] Evaluate local vision-language models for situations that require context across frames and for additional content categories.
 
 **Check.** Keep experiments optional. Compare each against the best simpler approach and record disk space, memory, runtime and review burden before adopting it.
 
 ## Background
 
-The [original brainstorm](brainstorm.md) covers the initial editor design. The [second brainstorm](brainstorm2.md) explores detection accuracy and model comparisons.
+The [original brainstorm](brainstorm.md) covers the initial editor design. The [second brainstorm](brainstorm2.md) explores detection accuracy and model comparisons. The [third brainstorm](brainstorm3.md) outlines a personalized parents' guide based on movie dialogue.
