@@ -10,3 +10,5 @@ __pycache__/
 .models/
 filters.local.json
 *.visual.json
+*.reference.json
+*.benchmarks/

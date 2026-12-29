@@ -13,9 +13,19 @@ After updating an existing installation, run `uv sync --locked` to install new d
 Press **F1** or click **Help** for the searchable offline [user guide](GUIDE.md).
 The guide covers manual editing, language and visual scans, reviewing suggestions, shortcuts and exporting.
 
+## Benchmark a reviewed excerpt
+
+Open the original MP4 and select **Workbench**. Check the reference events and word list, mark only thoroughly reviewed speech intervals, then choose **Save as Benchmark Reference**. Use **Run and compare** or run the same benchmark from PowerShell.
+
+```powershell
+uv run python benchmark.py "E:\Movies\Movie.mp4" --padding 0 100 200
+```
+
+The CLI reads the matching `Movie.reference.json`, runs English Whisper `small.en` on CPU once for all padding values and saves separate JSON reports in `Movie.benchmarks\`. It ignores the editing project, subtitle matches and transcript cache. Reference files and reports contain private text and are excluded from Git. See [Detection Workbench](GUIDE.md#detection-workbench) for scope and scoring.
+
 ## Development
 
-See the [project roadmap](ROADMAP.md) for completed milestones, the planned Detection Workbench and priorities for improving scan accuracy.
+See the [project roadmap](ROADMAP.md) for completed milestones, the Detection Workbench and priorities for improving scan accuracy.
 
 Run `uv run python main.py` and `uv run pytest -q`. The tests generate temporary clips using FFmpeg.
 

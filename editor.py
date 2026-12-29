@@ -59,13 +59,14 @@ class Project:
     reviewed: set[str] = field(default_factory=set)
 
     subtitles: tuple = ()
+    notes: list[dict] = field(default_factory=list)
 
     @property
     def file(self):
         return self.source.with_suffix(".family.json")
 
     @classmethod
-    def open(cls, source):
+    def open(cls, source, *, load_edits=True):
         result = subprocess.run(
             ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", source],
             capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -83,7 +84,7 @@ class Project:
         project.subtitles = tuple(
             (s["index"], s.get("tags", {}).get("language", "unknown"))
             for s in streams if s.get("codec_name") in {"mov_text", "subrip", "ass", "ssa", "webvtt", "text"})
-        if project.file.exists():
+        if load_edits and project.file.exists():
             data = json.loads(project.file.read_text(encoding="utf8"))
             if data["version"] != 1 or data["source"] != source.name or data["duration"] != duration:
                 raise ValueError(f"Project does not match this video. Check {project.file.name}.")
@@ -91,6 +92,7 @@ class Project:
                 edit = Edit(**item)
                 edit.validate(duration, project.audio)
                 project.edits.append(edit)
+            project.notes = data.get("notes", [])
             project.reviewed = set(data.get("reviewed", []))
             for item in data.get("pending", []):
                 suggestion = Suggestion(**item)
@@ -98,7 +100,8 @@ class Project:
                 project.pending.append(suggestion)
         return project
 
-    def save(self, edits, pending=None, reviewed=None):
+    def save(self, edits, pending=None, reviewed=None, notes=None):
+        notes = self.notes if notes is None else notes
         pending = self.pending if pending is None else pending
         reviewed = self.reviewed if reviewed is None else reviewed
         for edit in edits:
@@ -107,10 +110,10 @@ class Project:
         if skips(edits, 0, self.duration) == [(0, self.duration)]:
             raise ValueError("Leave at least part of the movie outside the skipped ranges.")
         data = dict(version=1, source=self.source.name, duration=self.duration,
-                    edits=[asdict(e) for e in edits], reviewed=sorted(reviewed),
+                    edits=[asdict(e) for e in edits], reviewed=sorted(reviewed), notes=notes,
                     pending=[asdict(item) for item in pending])
         atomic_json(self.file, data)
-        self.pending, self.reviewed = pending, reviewed
+        self.pending, self.reviewed, self.notes = pending, reviewed, notes
         self.edits = edits
 
 

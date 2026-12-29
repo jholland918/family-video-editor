@@ -22,6 +22,9 @@ from visual_dialog import VisualDialog
 import visual
 from waveform import Waveform
 import captions
+import benchmark as bench
+from feedback import EventDialog, surrounding
+from workbench import Workbench
 
 FORMAT = "HH:mm:ss.zzz"
 COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff", "Skip": "#ff947a",
@@ -237,6 +240,8 @@ class Window(QWidget):
         self.save = button("Add edit", self.commit, "primary")
         self.remove = button("Remove", self.delete)
         row(right, self.remove, self.save)
+        self.feedback = button("Report missed detection", self.record_feedback)
+        right.addWidget(self.feedback)
         self.replay = button("Play without proposal", self.replay_dialogue)
         self.replay.hide()
         right.addWidget(self.replay)
@@ -251,7 +256,9 @@ class Window(QWidget):
         self.progress.setFixedWidth(160)
         self.cancel = button("Cancel", self.stop_render)
         self.help_button = button("Help  F1", self.open_help)
-        row(root, self.status, self.progress, self.cancel,
+        self.benchmark = button("Workbench", self.open_workbench)
+        self.benchmark.setToolTip("Create a benchmark reference or compare speech scans")
+        row(root, self.status, self.progress, self.cancel, self.benchmark,
             button("Shortcuts", lambda: self.open_help("Keyboard shortcuts")), self.help_button)
         QShortcut(QKeySequence("F1"), self).activated.connect(self.open_help)
         self.process = QProcess(self)
@@ -297,9 +304,19 @@ class Window(QWidget):
         self.wave.span = (4000, 12000, 30000, 60000)[index]
         self.wave.center(self.track.selection[0] if self.items.currentRow() >= 0 else self.track.position)
 
+    def open_workbench(self):
+        self.player.pause()
+        try:
+            dialog = Workbench(self, self.project, self.track.selection)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            QMessageBox.warning(self, "Cannot open workbench", str(exc))
+            return
+        dialog.exec()
+        dialog.deleteLater()
+
     def snapshot(self):
         # Project.save replaces these collections, so past versions can share edit objects.
-        return (self.project.edits, self.project.pending, self.project.reviewed,
+        return (self.project.edits, self.project.pending, self.project.reviewed, self.project.notes,
                 self.tabs.currentIndex(), self.items.currentRow())
 
     def update_history(self):
@@ -318,10 +335,10 @@ class Window(QWidget):
         source, target = (self.redo_stack, self.undo_stack) if redo else (self.undo_stack, self.redo_stack)
         if not source:
             return
-        edits, pending, reviewed, tab, row_index = source[-1]
+        edits, pending, reviewed, notes, tab, row_index = source[-1]
         before = self.snapshot()
         try:
-            self.project.save(edits, pending, reviewed)
+            self.project.save(edits, pending, reviewed, notes)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Cannot restore edits", str(exc))
             return
@@ -389,6 +406,7 @@ class Window(QWidget):
             field.setMaximumTime(QTime.fromMSecsSinceStartOfDay(project.duration))
         self.action.setCurrentIndex(0 if project.audio else 1)
         self.scan.setEnabled(project.audio)
+        self.benchmark.setEnabled(True)
         self.visual_button.setEnabled(True)
         self.tabs.setCurrentIndex(0)
         self.refresh()
@@ -560,6 +578,7 @@ class Window(QWidget):
         self.tabs.setTabEnabled(1, bool(pending))
         self.export.setEnabled(bool(self.project.edits))
         self.remove.setText("Reject" if self.reviewing else "Remove")
+        self.feedback.setText("Reject with reason..." if self.reviewing else "Report missed detection")
         self.replay.setVisible(self.reviewing)
         self.action.setVisible(not self.reviewing)
         self.add.setVisible(not self.reviewing)
@@ -583,7 +602,44 @@ class Window(QWidget):
         action = self.visual_action.currentText() if proposal.visual else "Mute"
         return Edit(*self.track.selection, action)
 
-    def decide(self, approve):
+    def proposal_note(self, kind):
+        proposal = self.project.pending[self.items.currentRow()]
+        a, b = self.track.selection
+        # Suggest raw speech times instead of baking automatic padding into the reference.
+        if not proposal.visual and (a, b) == (proposal.start, proposal.end):
+            raw = proposal.key.partition(":")[0].split("-")
+            if len(raw) == 2 and all(part.isdigit() for part in raw) and int(raw[0]) < int(raw[1]):
+                a, b = map(int, raw)
+        return bench.event(a, b, proposal.phrase, kind,
+                           "Nudity" if proposal.visual else "Language", proposal.context)
+
+    def record_feedback(self):
+        self.player.pause()
+        if self.reviewing:
+            if self.items.currentRow() < 0:
+                return
+            dialog = EventDialog(self, self.project, self.proposal_note("False alarm"), rejecting=True)
+            if dialog.exec():
+                self.decide(False, dialog.record)
+        else:
+            a, b = self.track.selection
+            category = "Language" if self.action.currentText() == "Mute" else "Nudity"
+            item = bench.event(a, b, "", "Missed", category, surrounding(self.project, a, b))
+            dialog = EventDialog(self, self.project, item, report=True)
+            dialog.action.setCurrentText(self.action.currentText())
+            if dialog.exec():
+                try:
+                    self.save_change([*self.project.edits, dialog.edit], None, None,
+                                     [*self.project.notes, dialog.record])
+                except (ValueError, OSError) as exc:
+                    QMessageBox.warning(self, "Cannot save example", str(exc))
+                else:
+                    self.last_edit = dialog.edit
+                    self.refresh()
+                    self.status.setText("Miss recorded and edit added. Check the example in Workbench.")
+        dialog.deleteLater()
+
+    def decide(self, approve, note=None):
         index = self.items.currentRow()
         if index < 0:
             return
@@ -592,8 +648,10 @@ class Window(QWidget):
         edits = self.project.edits.copy()
         if approve:
             edits.append(self.proposal_edit())
+            note = self.proposal_note("Confirmed")
+        notes = [*self.project.notes, note] if note else self.project.notes
         try:
-            self.save_change(edits, remaining, self.project.reviewed | {proposal.key})
+            self.save_change(edits, remaining, self.project.reviewed | {proposal.key}, notes)
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Cannot save decision", str(exc))
             return
@@ -685,6 +743,7 @@ class Window(QWidget):
         self.progress.setVisible(active)
         self.cancel.setVisible(active)
         self.open_button.setEnabled(not active)
+        self.benchmark.setEnabled(bool(not active and self.project))
         self.scan.setEnabled(bool(not active and self.project and self.project.audio))
         self.visual_button.setEnabled(bool(not active and self.project))
         self.body.setEnabled(not active)
@@ -925,6 +984,7 @@ class Window(QWidget):
                 self.back.show()
                 self.scan.setEnabled(False)
                 self.visual_button.setEnabled(False)
+                self.benchmark.setEnabled(False)
                 self.filtered.hide()
                 self.apply_edits(0)
                 self.status.setText("Preview with proposed edit and saved edits" if self.reviewing
@@ -952,6 +1012,7 @@ class Window(QWidget):
             self.detail.setEnabled(True)
             self.export.setEnabled(bool(self.project.edits))
             self.scan.setEnabled(self.project.audio)
+            self.benchmark.setEnabled(True)
             self.visual_button.setEnabled(True)
             self.back.hide()
             self.filtered.show()

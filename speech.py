@@ -81,25 +81,35 @@ def match(words, settings, duration, edits, reviewed):
     return result
 
 
-def transcribe(source, duration, device):
+def load_model(device):
     print("Loading local speech model...", flush=True)
     from faster_whisper import WhisperModel
-    import av
-
-    identity = fingerprint(source)
     options = dict(device=device, compute_type="int8" if device == "cpu" else "float16", download_root=str(ROOT / ".models"))
     try:
         model = WhisperModel(MODEL, local_files_only=True, **options)
     except (OSError, ValueError, RuntimeError):
         print("Downloading English speech model (first scan only)...", flush=True)
         model = WhisperModel(MODEL, **options)
+    return model
+
+
+def recognize(model, source):
+    segments, _ = model.transcribe(str(source), language="en", word_timestamps=True,
+                                   vad_filter=True, condition_on_previous_text=False)
+    return segments
+
+
+def transcribe(source, duration, device):
+    import av
+
+    identity = fingerprint(source)
+    model = load_model(device)
     print("Reading the first audio track...", flush=True)
     with av.open(str(source)) as media:
         audio = media.streams.audio[0]
         offset = round(1000 * ((audio.start_time or 0) * audio.time_base -
                                (media.start_time or 0) / av.time_base))
-    segments, _ = model.transcribe(str(source), language="en", word_timestamps=True,
-                                   vad_filter=True, condition_on_previous_text=False)
+    segments = recognize(model, source)
     words = []
     print(f"Scanning dialogue on {device.upper()}...", flush=True)
     for segment in segments:

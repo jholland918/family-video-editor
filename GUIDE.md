@@ -133,6 +133,41 @@ The app stores word lists in **filters.local.json** in the app folder. Project a
 
 Exports use the first video and first audio track. They exclude alternate tracks, subtitles and chapters. Silent movies support visual scans and all picture edits. Movies must be shorter than 24 hours.
 
+## Detection Workbench
+
+**Start with a short, thoroughly checked excerpt.** The Workbench tests English speech on the first audio track. You can collect visual examples too, but only language events count toward these scores.
+
+1. Turn off **Apply edits** and listen to the original. Choose a short passage with a few target words. Verify every occurrence, including anything the scanner missed.
+2. Select the full passage on the timeline. Open **Workbench** and click **Mark reviewed**. The selection supplies the start and end. Only mark time you have checked. Overlaps merge.
+3. Check the word list. It starts with the active profile. Add variants you want to test. **Use active word list** replaces the draft list. The saved benchmark list stays independent of your profiles.
+4. Check each imported example. Use **Add event** for missing occurrences or **Import saved edit** for older edits. Double-click a row to correct it. Use one event per occurrence with exact spoken times, without safety padding.
+5. Choose **Save as Benchmark Reference**. Under **Run and compare**, try 0 and 100 ms. Both results use one fresh recognition pass on the verified audio.
+
+**Privacy and scope.** The CPU baseline uses small.en without subtitles, existing edits or cached transcripts. Excerpts may transcribe differently from the whole movie. Private records stay beside the original in Movie.reference.json and Movie.benchmarks. Running a benchmark leaves the movie and editor project alone.
+
+## Record missed detections
+
+**When you hear a missed word**, choose **+ New** in Edits, select the exact range and click **Report missed detection**. Enter the spoken phrase, check the category, context and action, then confirm. This adds a saved edit and a project example. Undo reverses both. For visual misses choose the appropriate category.
+
+**Approving** a suggestion also records a candidate example. For an unchanged speech suggestion, the candidate uses the timing before automatic padding. Check machine-generated labels and boundaries, especially for subtitle matches. An approval never marks a passage as thoroughly reviewed.
+
+**Reject** still dismisses a suggestion in one click. **Reject with reason** saves an example without applying an edit. Choose **False alarm** for an incorrect detection, **Intentional exception** for something you deliberately allow or **Timing correction** for a real target whose times need adjusting. Set the corrected boundaries. To save the actual edit too, adjust and approve instead.
+
+The Workbench imports new examples as drafts. Check them before saving a reference. The reference is independent of later changes or undo in the editor. Update it separately if you change your mind.
+
+## Compare benchmark runs
+
+Choose two saved runs under **Run and compare**. The summary shows verified duration. Partial coverage describes only the checked passages. The table pairs runs made from the same reference revision. **Differences only** hides shared outcomes, including shared misses.
+
+- **Recall** is the fraction of reference targets found. **Precision** is the fraction of counted suggestions matched to targets. A dash means the denominator was zero. Intentional exceptions are counted separately.
+- Repeated words count separately. A normalized phrase can match once if its unpadded interval overlaps the reference or the gap is at most 250 ms. Changing padding changes coverage without changing recognition.
+- **Timing** shows signed start and end errors. A negative value means early. The summary averages absolute errors over matched targets.
+- **Uncovered** estimates how much target time falls outside suggested mutes. **Excess** measures muted time outside targets. These are interval estimates. Listening is the way to check audible leakage and lost dialogue.
+
+Select a row and use **Play original**, **Play A** or **Play B** for a short audio comparison. The original includes unfiltered audio. Select a run for **Record listening note** and the manual review timer. Pause the timer when taking a break. The shared scan time is shown on both runs.
+
+**Correct reference** opens an event for editing. Check false alarms before adding a missing reference target. Save and rerun to score a correction. Historical results keep their original reference. **Jump to editor** closes the Workbench and selects the interval without creating an edit.
+
 ## Keyboard shortcuts
 
 **F1**  Open help. Use **Ctrl+F** inside help to search.
