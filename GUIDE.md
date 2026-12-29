@@ -49,7 +49,7 @@ Leave **Missed by automatic scan** unchecked for ordinary edits. Adding a catego
 1. Select an edit or a suggestion. Choose **4 seconds** for a single word or up to **60 seconds** for a longer passage.
 2. Drag either gold handle to change just that boundary. Drag elsewhere to select a new range. A click seeks without making a range.
 3. Use the time fields for precise adjustments. The last three digits are milliseconds. **Center** brings the waveform back to the playhead.
-4. In **Edits**, click **Update edit** before previewing the change. In **Review**, click **Proposed** before approving it.
+4. In **Edits**, press **L** to loop the draft before saving. In **Review**, click **Proposed** before approving it.
 
 **If you can hear part of a word**, move the start a little earlier or the end a little later. Listen again to check that the neighboring words still sound natural.
 
@@ -107,16 +107,18 @@ Edit **Start** or **End** and press **Tab** or click away to save the timing. En
 
 **Scanning language again** replaces pending language suggestions and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
 
-## Loop a proposed mute
+## Loop an edit
 
-Select a language suggestion in **Review** and click **Loop** beside **Audio detail**, or press **L**. Playback starts about two seconds before the proposed mute and repeats until you stop it. The clip includes up to two seconds after the mute.
+In **Edits**, select a saved edit or start a new one. Click **Loop** beside **Audio detail** or press **L** to repeat the selection with about two seconds of context on each side. This works for Mute, Blackout, Skip, Blur and Pixelate. In **Review**, Loop is available for language suggestions.
 
-- **Gap** sets the silence between plays, from 0 to 5 seconds in 0.1-second steps. The editor remembers your choice. The default is 0.5 seconds.
-- Drag a gold waveform handle to pause. Release it to replay the revised mute. You can also change **Start** or **End** and leave the field to restart playback.
-- **Q** loops the dialogue without the proposed mute. **W** loops the proposal with saved edits. The playback label shows which version you are hearing.
-- **Space** pauses or resumes. **L** or **Esc** exits. Changing suggestions, approving or opening Reject stops the loop.
+- Drag a gold waveform handle to pause. Release it to replay the revised timing. Changing the action or leaving a changed **Start** or **End** field also restarts playback.
+- **Q** plays without the selected edit. Other saved edits follow **Apply edits**. **W** plays the draft with the other saved edits. When you shorten a mute, the old boundaries no longer silence the parts you trimmed away.
+- **Gap** sets the pause between plays from 0 to 5 seconds in 0.1-second steps. The editor remembers your choice. The default is 0.5 seconds.
+- **Space** pauses or resumes. **L** or **Esc** exits. Selecting another item or opening the save dialog stops the loop.
 
-Live mute timing depends on the player. Press **R** to exit the loop and render a one-time preview with the export filters for a final check. Visual suggestions always use the rendered preview.
+**R** exits the loop and renders a one-time preview of the draft with the export filters. This is useful for checking precise timing and visual effects. Visual suggestions in Review always use rendered previews.
+
+Looping in Edits leaves your project unchanged. Choose **Add edit** or **Update edit** and click **Save** when you are ready.
 
 ## Filter profiles
 
@@ -243,9 +245,9 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 
 **Delete**  Remove an edit or open the rejection dialog in Review.
 
-**L**  Toggle live looping for a language suggestion. **Q** and **W** switch between original and proposed playback.
+**L**  Toggle looping for an edit or language suggestion. **Q** plays without the current edit and **W** plays with it.
 
-**R**  Render a one-time preview of a saved edit or proposal.
+**R**  Render a one-time preview of the current loop draft, saved edit or proposal.
 
 **Esc**  Close help or return from a rendered preview.
 

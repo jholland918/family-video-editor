@@ -1,8 +1,10 @@
-"""Live audition of a pending mute on the editor's existing movie player."""
+"""Live preview of a draft edit on the editor's existing movie player."""
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QWidget
+
+from editor import skips
 
 
 class MuteLoop(QWidget):
@@ -11,12 +13,14 @@ class MuteLoop(QWidget):
         self.editor = editor
         self.player = editor.player
         self.proposed = True
-        self.ending = 0
+        self.starting = self.ending = 0
+        self.edits = []
+        self.cuts = []
         self.button = QPushButton("Loop  L", objectName="loop")
         self.button.setCheckable(True)
         self.button.setFocusPolicy(Qt.NoFocus)
         self.button.setCursor(Qt.PointingHandCursor)
-        self.button.setToolTip("Loop this mute (L). Q compares the original, W plays the proposal.")
+        self.button.setToolTip("Loop this edit (L). Q plays without it, W plays with it.")
         self.button.toggled.connect(self.toggle_loop)
         shortcut = QShortcut(QKeySequence("L"), self)
         shortcut.setAutoRepeat(False)
@@ -64,18 +68,24 @@ class MuteLoop(QWidget):
     def restart(self, proposed=True):
         if not self.active:
             return
+        self.pause()
+        try:
+            draft, edits = self.editor.draft_preview(proposed)
+            duration = self.editor.project.duration
+            cuts = skips(edits, 0, duration)
+            if cuts == [(0, duration)] and (proposed or self.editor.filtered.isChecked()):
+                raise ValueError("Leave part of the movie outside the skipped ranges.")
+        except ValueError as exc:
+            self.ending = 0
+            self.editor.status.setText(str(exc))
+            return
         self.proposed = proposed
+        self.edits, self.cuts = edits, cuts
+        self.starting, self.ending = self.editor.preview_span(draft, cuts)
         self.repeat()
 
     def repeat(self):
-        start, end = self.editor.track.selection
-        if start >= end:
-            self.pause()
-            self.ending = 0
-            self.editor.status.setText("Set End later than Start to resume looping.")
-            return
-        self.ending = min(end + 2000, self.editor.project.duration)
-        self.editor.seek(max(0, start - 2000))
+        self.editor.seek(self.starting)
         self.play()
 
     def play(self):
@@ -86,7 +96,9 @@ class MuteLoop(QWidget):
     def toggle_playback(self):
         if self.clock.isActive() or self.wait.isActive():
             self.pause()
-        elif max(0, self.editor.track.selection[0] - 2000) <= self.player.position() < self.ending:
+        elif not self.ending:
+            self.restart()
+        elif self.starting <= self.player.position() < self.ending:
             self.play()
         else:
             self.repeat()

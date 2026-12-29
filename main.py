@@ -336,6 +336,14 @@ class Window(QWidget):
         right.addLayout(times)
         self.action = QComboBox()
         self.action.addItems(list(COLORS))
+        self.action.currentTextChanged.connect(lambda: self.loop.restart())
+        # The action selector is hidden in Review, where Q and W have their own buttons.
+        for key, proposed in [("Q", False), ("W", True)]:
+            shortcut = QShortcut(QKeySequence(key), self.action)
+            shortcut.setAutoRepeat(False)
+            shortcut.setEnabled(False)
+            self.loop.button.toggled.connect(shortcut.setEnabled)
+            shortcut.activated.connect(lambda mode=proposed: self.loop.restart(mode))
         right.addWidget(self.action)
         self.visual_action = QComboBox()
         self.visual_action.addItems(VISUAL_ACTIONS)
@@ -346,6 +354,7 @@ class Window(QWidget):
         row(right, self.remove, self.save)
         self.review = button("Preview saved edit", self.preview_edit)
         right.addWidget(self.review)
+        self.loop.button.toggled.connect(self.update_preview_button)
 
         self.status = QLabel("Ready")
         self.status.setTextFormat(Qt.PlainText)
@@ -599,11 +608,8 @@ class Window(QWidget):
         # Rendered clips already contain the filters and use a different time origin.
         looping = self.loop.active
         enabled = (self.filtered.isChecked() or (looping and self.loop.proposed)) and not self.preview
-        active = {e.action for e in self.project.edits if enabled and e.start <= ms < e.end}
-        if looping and self.loop.proposed:
-            start, end = self.track.selection
-            if start <= ms < end:
-                active.add("Mute")
+        edits = self.loop.edits if looping else self.project.edits
+        active = {e.action for e in edits if enabled and e.start <= ms < e.end}
         muted = self.speed > 1 or self.track.scrubbing or "Mute" in active or "Skip" in active
         if muted != self.audio_muted:
             self.audio.setMuted(muted)
@@ -620,12 +626,12 @@ class Window(QWidget):
             screen = self.video
         # A paused seek can update the clock before replacing the previous frame.
         # Keep a protected image covered until the decoder delivers a clear one.
-        if self.track.scrubbing or self.speed > 1 or self.waiting_for_clear_frame:
+        if self.track.scrubbing or looping or self.speed > 1 or self.waiting_for_clear_frame:
             self.waiting_for_clear_frame = False
             if enabled and screen is self.video:
                 frame_ms = self.video.videoSink().videoFrame().startTime() // 1000
                 if any(e.action in VISUAL_ACTIONS and e.start <= frame_ms < e.end
-                       for e in self.project.edits):
+                       for e in edits):
                     screen = self.black
                     self.waiting_for_clear_frame = True
         self.screen.setCurrentWidget(screen)
@@ -638,7 +644,7 @@ class Window(QWidget):
             else:
                 self.frame_timer.stop()
         if "Skip" in active and self.player.isPlaying():
-            for a, b in self.cuts:
+            for a, b in (self.loop.cuts if looping else self.cuts):
                 if a <= ms < b:
                     self.player.setPosition(b)
                     return
@@ -653,7 +659,8 @@ class Window(QWidget):
                                if action in active) or "FILTERED"
         if looping:
             source = "PROPOSED" if self.loop.proposed else "ORIGINAL"
-            label = f"LOOP  /  {source}" + ("  /  MUTED" if muted else "")
+            effect_label = f"  /  {label}" if active else ""
+            label = f"LOOP  /  {source}{effect_label}"
         self.mode.setText(label)
 
     def update_speed_keys(self, previous, current):
@@ -779,8 +786,13 @@ class Window(QWidget):
     def finish_timing(self):
         index = self.items.currentRow()
         times = self.track.selection
-        if (not self.reviewing or index < 0 or index >= len(self.project.pending)
-                or self.initial_times == times):
+        if self.initial_times == times:
+            return
+        if not self.reviewing:
+            self.initial_times = times
+            self.loop.restart()
+            return
+        if index < 0 or index >= len(self.project.pending):
             return
         proposal = self.project.pending[index]
         self.loop.restart()
@@ -826,8 +838,9 @@ class Window(QWidget):
 
     def pick(self, index):
         self.loop.stop()
-        self.loop.setVisible(self.reviewing and index >= 0 and self.project.audio
-                             and not self.project.pending[index].visual)
+        can_loop = not self.reviewing or (
+            index >= 0 and self.project.audio and not self.project.pending[index].visual)
+        self.loop.setVisible(can_loop)
         self.remove.setEnabled(index >= 0)
         if self.reviewing:
             self.review_bar.setEnabled(index >= 0)
@@ -849,8 +862,7 @@ class Window(QWidget):
             return
         self.hint.setText("Drag on the waveform or mark with I and O." if self.project.audio
                           else "Mark with I and O or change Start and End.")
-        self.review.setEnabled(bool(self.project.edits))
-        self.review.setText("Preview selected edit" if index >= 0 else "Preview last saved edit")
+        self.update_preview_button()
         self.save.setText("Update edit" if index >= 0 else "Add edit")
         e = self.project.edits[index] if index >= 0 else None
         if e:
@@ -858,6 +870,16 @@ class Window(QWidget):
             self.action.setCurrentText(e.action)
             self.seek(e.start)
             self.wave.center(e.start)
+
+    def update_preview_button(self):
+        if self.reviewing:
+            return
+        self.review.setEnabled(self.loop.active or bool(self.project.edits))
+        if self.loop.active:
+            self.review.setText("Render current edit   R")
+        else:
+            selected = self.items.currentRow() >= 0
+            self.review.setText("Preview selected edit" if selected else "Preview last saved edit")
 
     def refresh(self, index=0):
         self.loop.stop()
@@ -992,6 +1014,7 @@ class Window(QWidget):
     def commit(self):
         if self.reviewing:
             return self.decide(True)
+        self.loop.stop()
         index = self.items.currentRow()
         previous = self.project.edits[index] if index >= 0 else None
         note = self.project.feedback_for(previous)
@@ -1064,27 +1087,46 @@ class Window(QWidget):
         else:
             self.preview_edit()
 
+    def draft_preview(self, proposed=True):
+        """Build temporary filters, replacing only the selected saved edit."""
+        edits = self.project.edits.copy()
+        if self.reviewing:
+            draft = self.proposal_edit()
+        else:
+            index = self.items.currentRow()
+            if index >= 0:
+                edits.pop(index)
+            draft = Edit(*self.track.selection, self.action.currentText())
+        draft.validate(self.project.duration, self.project.audio)
+        if proposed:
+            edits.append(draft)
+        return draft, edits
+
+    def preview_span(self, edit, cuts):
+        start, end = edit.start, edit.end
+        for a, b in cuts:
+            if a < end and b > start:
+                start, end = min(start, a), max(end, b)
+        return max(0, start - 2000), min(self.project.duration, end + 2000)
+
     def preview_edit(self):
+        use_draft = self.reviewing or self.loop.active
         self.loop.stop()
         index = self.items.currentRow()
         project = self.project
-        if self.reviewing:
-            e = self.proposal_edit()
+        if use_draft:
             try:
-                e.validate(project.duration, project.audio)
+                edit, edits = self.draft_preview()
             except ValueError as exc:
                 QMessageBox.warning(self, "Check timing", str(exc))
                 return
-            project = replace(project, edits=[*project.edits, e])
+            project = replace(project, edits=edits)
         else:
-            e = project.edits[index]
+            edit = project.edits[index]
             if index < 0 and self.last_edit in project.edits:
-                e = self.last_edit
-        start, end = e.start, e.end
-        for a, b in self.cuts:
-            if a < end and b > start:
-                start, end = min(start, a), max(end, b)
-        self.render(None, (max(0, start - 2000), min(project.duration, end + 2000)), project)
+                edit = self.last_edit
+        cuts = skips(project.edits, 0, project.duration)
+        self.render(None, self.preview_span(edit, cuts), project)
 
     def export_copy(self):
         self.loop.stop()
@@ -1126,6 +1168,7 @@ class Window(QWidget):
             QMessageBox.warning(self, "Cannot create output", str(exc))
             return
         self.target = target
+        self.rendering_draft = project is not None and project is not self.project
         self.clip = Path(self.work.name) / "render.mp4"
         start, end = span or (0, self.project.duration)
         self.total = end - start - sum(b-a for a, b in skips((project or self.project).edits, start, end))
@@ -1368,7 +1411,7 @@ class Window(QWidget):
                 self.benchmark.setEnabled(False)
                 self.filtered.hide()
                 self.apply_edits(0)
-                self.status.setText("Preview with proposed edit and saved edits" if self.reviewing
+                self.status.setText("Preview with current draft and other saved edits" if self.rendering_draft
                                     else "Preview with saved edits")
                 self.set_media_source(QUrl.fromLocalFile(str(self.clip)))
                 self.player.play()

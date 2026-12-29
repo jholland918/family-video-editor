@@ -673,7 +673,7 @@ def test_live_mute_loop(movie, monkeypatch):
     try:
         window.load(movie.source)
         wait_for(lambda: window.player.duration())
-        assert not loop.isVisible()
+        assert loop.isVisible() and not loop.active
         window.replace_queue([Suggestion("500-1200:first", 500, 1200, "first", "one"),
                               Suggestion("4800-5500:last", 4800, 5500, "last", "two"),
                               Suggestion("visual", 5500, 5800, "scene", "three", "Blackout")], set(), False)
@@ -1298,3 +1298,108 @@ def test_legacy_category_and_visual_label(movie):
     atomic_json(movie.file, data)
     edit = Project.open(movie.source).edits[0]
     assert (edit.category, edit.label, edit.notes) == ("Offensive Gestures", "Wave", "")
+
+
+def test_edits_loop_replaces_selected_edit_without_saving(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QPoint, Qt, QTime
+    from PySide6.QtTest import QTest
+    from main import QApplication, Window
+    app = QApplication.instance() or QApplication([])
+    saved = [Edit(500, 1900, "Mute"), Edit(1200, 1600, "Blackout"), Edit(3000, 4200, "Skip")]
+    movie.save(saved)
+    window = Window()
+    window.show()
+    window.activateWindow()
+    loop = window.loop
+
+    def key(code):
+        QTest.keyClick(window.focusWidget() or window, code)
+        app.processEvents()
+
+    try:
+        window.load(movie.source)
+        QTest.qWait(200)
+        window.items.setCurrentRow(0)
+        window.items.setFocus()
+        key(Qt.Key_L)
+        assert loop.active and window.player.isPlaying()
+        wave = window.wave
+        QTest.mousePress(wave, Qt.LeftButton, pos=QPoint(wave.x(500), 5))
+        assert not window.player.isPlaying()
+        QTest.mouseMove(wave, QPoint(wave.x(1000), 5))
+        QTest.mouseRelease(wave, Qt.LeftButton, pos=QPoint(wave.x(1000), 5))
+        assert window.player.isPlaying()
+        window.player.setPosition(700)
+        assert not window.audio.isMuted()
+        window.player.setPosition(1350)
+        assert window.audio.isMuted() and window.screen.currentWidget() == window.black
+        key(Qt.Key_Q)
+        assert not loop.proposed
+        window.player.setPosition(1350)
+        assert not window.audio.isMuted() and window.screen.currentWidget() == window.black
+        key(Qt.Key_W)
+        assert loop.proposed and not window.work
+        window.end.setFocus()
+        window.end.setTime(QTime.fromMSecsSinceStartOfDay(1700))
+        window.items.setFocus()
+        assert loop.ending == 3700 and window.player.isPlaying()
+        for action in ("Blackout", "Blur", "Pixelate"):
+            window.action.setCurrentText(action)
+            window.player.setPosition(1100)
+            assert not window.audio.isMuted()
+            if action == "Blackout":
+                assert window.screen.currentWidget() == window.black
+            else:
+                assert window.live_effect == action
+        window.items.setCurrentRow(2)
+        assert not loop.active and not window.player.isPlaying()
+        window.select(3600, 4100)
+        loop.button.click()
+        assert loop.cuts == [(3600, 4100)]
+        window.player.setPosition(3200)
+        assert window.player.position() < 3600
+        window.player.setPosition(3700)
+        assert window.player.position() >= 4100
+        key(Qt.Key_Q)
+        assert not loop.cuts
+        window.player.setPosition(3700)
+        assert window.player.position() < 4100
+        key(Qt.Key_Escape)
+        assert not loop.active and window.cuts == [(3000, 4200)]
+        assert Project.open(movie.source).edits == saved and not window.undo_stack
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_edits_loop_new_draft_and_render(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtTest import QTest
+    from main import QApplication, Window
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    window.show()
+    try:
+        window.load(movie.source)
+        QTest.qWait(150)
+        window.new()
+        window.select(900, 1700)
+        window.loop.button.click()
+        window.player.setPosition(1200)
+        assert window.audio.isMuted() and window.review.isEnabled()
+        window.review.click()
+        for _ in range(200):
+            QTest.qWait(20)
+            if window.preview:
+                break
+        assert window.preview and not window.loop.active
+        window.player.pause()
+        pcm = ffmpeg("-ss", "1.2", "-i", window.clip, "-t", "0.1", "-f", "s16le", "-")
+        assert max(map(abs, array("h", pcm))) < 10
+        window.original()
+        assert not window.review.isEnabled()
+        assert not movie.file.exists() and window.track.selection == (900, 1700)
+    finally:
+        window.close()
+        app.processEvents()
