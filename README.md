@@ -15,6 +15,8 @@ The guide covers manual editing, language and visual scans, reviewing suggestion
 
 ## Development
 
+See the [project roadmap](ROADMAP.md) for completed milestones, the planned Detection Workbench and priorities for improving scan accuracy.
+
 Run `uv run python main.py` and `uv run pytest -q`. The tests generate temporary clips using FFmpeg.
 
 Update `GUIDE.md` alongside user-facing changes. Each second-level heading becomes a help topic.
