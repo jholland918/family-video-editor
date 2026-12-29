@@ -1,7 +1,7 @@
 import json
 import os
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -22,12 +22,33 @@ class Edit:
             raise ValueError("This video has no audio track.")
 
 
+def atomic_json(path, data):
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        name = Path(tmp.name)
+    try:
+        name.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
+        os.replace(name, path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    key: str
+    start: int
+    end: int
+    phrase: str
+    context: str
+
+
 @dataclass
 class Project:
     source: Path
     duration: int
     audio: bool
     edits: list[Edit]
+    pending: list[Suggestion] = field(default_factory=list)
+    reviewed: set[str] = field(default_factory=set)
 
     @property
     def file(self):
@@ -57,20 +78,24 @@ class Project:
                 edit = Edit(**item)
                 edit.validate(duration, project.audio)
                 project.edits.append(edit)
+            project.reviewed = set(data.get("reviewed", []))
+            for item in data.get("pending", []):
+                suggestion = Suggestion(**item)
+                Edit(suggestion.start, suggestion.end, "Mute").validate(duration, project.audio)
+                project.pending.append(suggestion)
         return project
 
-    def save(self, edits):
+    def save(self, edits, pending=None, reviewed=None):
+        pending = self.pending if pending is None else pending
+        reviewed = self.reviewed if reviewed is None else reviewed
         for edit in edits:
             edit.validate(self.duration, self.audio)
         edits = sorted(edits)
         data = dict(version=1, source=self.source.name, duration=self.duration,
-                    edits=[asdict(e) for e in edits])
-        with NamedTemporaryFile("w", dir=self.source.parent, delete=False, encoding="utf8") as tmp:
-            json.dump(data, tmp, indent=2)
-        try:
-            os.replace(tmp.name, self.file)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+                    edits=[asdict(e) for e in edits], reviewed=sorted(reviewed),
+                    pending=[asdict(item) for item in pending])
+        atomic_json(self.file, data)
+        self.pending, self.reviewed = pending, reviewed
         self.edits = edits
 
 

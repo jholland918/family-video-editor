@@ -15,3 +15,8 @@ QListWidget::item { padding: 11px 4px; border-bottom: 1px solid #2b3749; }
 QListWidget::item:selected { background: #35455c; }
 QProgressBar { text-align: center; }
 QProgressBar::chunk { background: #247765; }
+
+QTabBar::tab { background: #19212e; color: #aebcd0; padding: 8px; border-bottom: 2px solid #354256; }
+QTabBar::tab:selected { color: #61ddc2; border-bottom: 2px solid #61ddc2; }
+QTabBar::tab:disabled { color: #75849a; }
+QPlainTextEdit, QSpinBox { padding: 8px; border: 1px solid #354256; border-radius: 6px; background: #19212e; }

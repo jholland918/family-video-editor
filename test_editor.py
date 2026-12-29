@@ -131,3 +131,70 @@ def test_live_playback(movie):
         window.close()
         app.processEvents()
 
+
+
+def test_phrase_matching():
+    import speech
+    words = [["Class", 0, 50], ["Oh,", 60, 90], ["HELL!", 110, 250],
+             ["oh", 300, 400], ["hell", 2000, 2500]]
+    settings = dict(words=["ass", "oh", "oh hell", "hell"], padding=100)
+    matches = speech.match(words, settings, 2500, [], set())
+    assert [(m.start, m.end, m.phrase) for m in matches] == [
+        (0, 350, "oh hell"), (200, 500, "oh"), (1900, 2500, "hell")]
+    assert speech.match(words, settings, 2500, [Edit(0, 500, "Mute")],
+                        {matches[-1].key}) == []
+
+
+def test_review_and_rescan(movie, monkeypatch):
+    import speech
+    import filters
+    from editor import atomic_json
+    from main import QApplication, Window
+    from PySide6.QtTest import QTest
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(filters, "SETTINGS", movie.source.with_suffix(".settings.json"))
+    words = [["hello", 500, 800], ["test", 1200, 1800], ["second", 3100, 3500]]
+    cache = movie.source.with_suffix(".transcript.json")
+    atomic_json(cache, dict(source=speech.fingerprint(movie.source), words=words))
+    manual = Edit(100, 500, "Blackout")
+    movie.save([manual])
+    window = Window()
+    try:
+        window.load(movie.source)
+        dialog = filters.Filters(window)
+        dialog.words.setPlainText("TEST\nsecond")
+        dialog.accept()
+        window.start_scan(dialog.settings)
+        assert window.reviewing and window.items.count() == 2
+        assert window.project.edits == [manual]
+        assert "test" in window.hint.text()
+        window.select(950, 1820)
+        window.save.click()
+        saved = Project.open(movie.source)
+        assert saved.edits == [manual, Edit(950, 1820, "Mute")]
+        assert len(saved.pending) == 1
+        window.load(movie.source)
+        window.tabs.setCurrentIndex(1)
+        window.remove.click()
+        assert not Project.open(movie.source).pending
+        window.start_scan(dict(words=["second", "hello"], padding=50))
+        assert [s.phrase for s in window.project.pending] == ["hello"]
+        window.start_scan(dialog.settings, reset=True)
+        assert [s.phrase for s in window.project.pending] == ["second"]
+        assert window.project.edits == saved.edits
+        assert speech.cached_words(movie.source) == words
+        cache.write_text("{")
+        assert speech.cached_words(movie.source) is None
+        window.start_scan(dialog.settings)
+        assert window.scanning
+        window.cancel.click()
+        for _ in range(100):
+            QTest.qWait(25)
+            if not window.work:
+                break
+        assert not window.scanning and window.status.text() == "Cancelled"
+        assert Project.open(movie.source) == window.project
+    finally:
+        window.close()
+        app.processEvents()
