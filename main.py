@@ -144,6 +144,7 @@ class Window(QWidget):
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.audio_muted = False
+        self.changing_source = False
         self.player.setAudioOutput(self.audio)
         self.video = QVideoWidget()
         self.player.setVideoOutput(self.video)
@@ -381,6 +382,15 @@ class Window(QWidget):
     def dropEvent(self, event):
         self.load(Path(event.mimeData().urls()[0].toLocalFile()))
 
+    def set_media_source(self, source):
+        # Qt can emit positionChanged while holding the audio backend lock.
+        # Let the caller apply edits once the new source is ready.
+        self.changing_source = True
+        try:
+            self.player.setSource(source)
+        finally:
+            self.changing_source = False
+
     def load(self, path):
         try:
             project = Project.open(path)
@@ -391,6 +401,7 @@ class Window(QWidget):
         self.pending_seek = None
         self.shielded = False
         self.project = project
+        self.speech_model = speech.MODEL
         self.cuts = skips(project.edits, 0, project.duration)
         self.undo_stack.clear()
         self.redo_stack.clear()
@@ -403,7 +414,7 @@ class Window(QWidget):
         self.setWindowTitle(f"{path.name}  ·  Family Video Editor")
         self.body.setEnabled(True)
         self.screen.setCurrentWidget(self.video)
-        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        self.set_media_source(QUrl.fromLocalFile(str(path)))
         self.track.duration = project.duration
         self.position(0)
         for field in [self.start, self.end]:
@@ -417,7 +428,7 @@ class Window(QWidget):
         self.status.setText(f"{path.name}   /   Edits save beside the original MP4")
 
     def position(self, ms):
-        if self.project:
+        if self.project and not self.changing_source:
             duration = self.player.duration() if self.preview else self.project.duration
             self.clock.setText(f"{stamp(ms)}  /  {stamp(duration)}")
             if not self.preview:
@@ -631,7 +642,8 @@ class Window(QWidget):
         else:
             a, b = self.track.selection
             category = "Language" if self.action.currentText() == "Mute" else "Nudity"
-            item = bench.event(a, b, "", "Missed", category, surrounding(self.project, a, b))
+            context = surrounding(self.project, a, b, self.speech_model)
+            item = bench.event(a, b, "", "Missed", category, context)
             dialog = EventDialog(self, self.project, item, report=True)
             dialog.action.setCurrentText(self.action.currentText())
             if dialog.exec():
@@ -835,6 +847,7 @@ class Window(QWidget):
     def start_scan(self, settings, reset=False):
         self.player.pause()
         self.settings = settings
+        self.speech_model = settings.get("model", speech.MODEL)
         self.reset_review = reset
         self.cues = []
         track = settings.get("subtitles")
@@ -865,7 +878,7 @@ class Window(QWidget):
 
     def scan_speech(self):
         try:
-            words = speech.cached_words(self.project.source)
+            words = speech.cached_words(self.project.source, self.speech_model)
             if words is not None:
                 self.show_matches(words, "Cached transcript")
                 return
@@ -882,7 +895,7 @@ class Window(QWidget):
     def run_worker(self):
         self.process.start(str(Path(sys.executable).with_name("python.exe")),
                            ["-u", str(Path(speech.__file__)), str(self.project.source),
-                            str(self.project.duration), "auto" if self.auto_device else "cpu"])
+                            str(self.project.duration), "auto" if self.auto_device else "cpu", self.speech_model])
 
     def finish_subtitles(self, code, errors):
         self.extracting = False
@@ -908,8 +921,15 @@ class Window(QWidget):
         project = self.project
         reviewed = self.previous_decisions(False, self.reset_review)
         pending = speech.match(words, self.settings, project.duration, project.edits, reviewed)
+        if not self.settings.get("only"):
+            source += f" ({self.speech_model})"
         if self.cues:
-            pending = captions.supplement(pending, self.cues, self.settings, project, reviewed)
+            shift = self.settings.get("shift", 0)
+            if words and self.settings.get("align", True):
+                shift += captions.estimate_offset(self.cues, words)
+            pending = captions.supplement(pending, self.cues, self.settings, project, reviewed, words, shift)
+            if shift:
+                source += f" / subtitles {shift:+d} ms"
         self.replace_queue(pending, reviewed, False)
         counts = f"{len(words)} words" if words else ""
         if self.cues:
@@ -972,7 +992,7 @@ class Window(QWidget):
                     raise OSError("No matching visual scan data. Please scan again.")
                 self.show_visual(hits, "Visual scan complete")
             elif scanning:
-                words = speech.cached_words(self.project.source)
+                words = speech.cached_words(self.project.source, self.speech_model)
                 if words is None:
                     raise OSError("The transcript could not be read. Please scan again.")
                 self.show_matches(words, "Scan complete")
@@ -996,7 +1016,7 @@ class Window(QWidget):
                 self.apply_edits(0)
                 self.status.setText("Preview with proposed edit and saved edits" if self.reviewing
                                     else "Preview with saved edits")
-                self.player.setSource(QUrl.fromLocalFile(str(self.clip)))
+                self.set_media_source(QUrl.fromLocalFile(str(self.clip)))
                 self.player.play()
         except OSError as exc:
             title = "Cannot save scan" if scanning or visual_scan else "Cannot finish export"
@@ -1010,7 +1030,7 @@ class Window(QWidget):
     def original(self):
         if self.preview:
             self.player.stop()
-            self.player.setSource(QUrl.fromLocalFile(str(self.project.source)))
+            self.set_media_source(QUrl.fromLocalFile(str(self.project.source)))
             self.seek(self.resume_at)
             self.preview.cleanup()
             self.preview = None
@@ -1032,7 +1052,7 @@ class Window(QWidget):
         if self.work:
             self.stop_render()
             self.process.waitForFinished()
-        self.player.setSource(QUrl())
+        self.set_media_source(QUrl())
         if self.preview:
             self.preview.cleanup()
         event.accept()

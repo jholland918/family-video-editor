@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Next up is Phase 6, improved language detection.** Use the Phase 5 speech baseline to compare model choices, subtitle reconciliation and timing changes against verified excerpts.
+**Next up is Phase 7, advanced scanning.** Compare combined scans with the individual models in the Workbench.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -13,6 +13,7 @@ Keep everyday editing simple, local and free to run. Put experiments in an optio
 | 3. Editing and review | Waveform trimming, subtitle scanning, profiles, scene skipping, undo and redo, shortcuts and optional GPU transcription |
 | 4. Visual scanning | Local NudeNet detection, adjustable sampling and sensitivity, hidden visual suggestions, blur and pixelation |
 | 5. Detection Workbench | Reference events, verified speech intervals, local CLI, comparative playback and saved results |
+| 6. Improved language detection | Four Whisper models, independent caches, subtitle alignment, word families and timing comparisons |
 
 The [offline guide](GUIDE.md) covers features available today. The remaining phases are planned work. Revisit their order as benchmark results come in.
 
@@ -43,18 +44,31 @@ Prioritize recall while keeping the review queue manageable. Measure only verifi
 
 Count repeated occurrences separately. Track recognition and timing independently so a correctly recognized word with a clipped mute remains visible as a timing problem.
 
-## Phase 6. Improved language detection
+## Phase 6. Improved language detection (complete)
 
 Identify which changes improve English dialogue coverage on this computer.
 
-- [ ] Compare `medium.en`, `large-v3-turbo` and `large-v3` with the `small.en` baseline. Keep the current default until results justify a change.
-- [ ] Add model selection, downloads, installed sizes and removal controls.
-- [ ] Cache each model's transcript separately. Preserve access to existing caches and keep visual results for different sampling rates.
-- [ ] Reconcile repeated words within a subtitle, detect subtitle offsets and use nearby dialogue to refine caption-only matches.
-- [ ] Support word families, alternate spellings and known transcription errors.
-- [ ] Compare padding and timestamp refinement strategies. Evaluate WhisperX if boundary errors remain a significant source of leakage.
+- [x] Compare `medium.en`, `large-v3-turbo` and `large-v3` with the `small.en` baseline. Keep the current default until results justify a change.
+- [x] Add model selection, downloads, installed sizes and removal controls.
+- [x] Cache each model's transcript separately. Preserve access to existing caches and keep visual results for different sampling rates.
+- [x] Reconcile repeated words within a subtitle, detect subtitle offsets and use nearby dialogue to refine caption-only matches.
+- [x] Support word families, alternate spellings and known transcription errors.
+- [x] Compare padding and timestamp refinement strategies. Evaluate WhisperX if boundary errors remain a significant source of leakage.
 
 **Check.** A repeat scan can switch models without losing previous transcripts. A test caption containing the same flagged word twice still produces a second candidate when Whisper detects only one occurrence.
+
+### Phase 6 baseline check
+
+All four CPU models found four target words with zero false alarms on a 12.6-second synthetic English clip containing one repeated word. Target times came from separately generated speech segments. The table gives total uncovered reference time across those four words at 100 ms base padding. These are interval estimates, not listening scores.
+
+| Model | Fixed | Limit at words | Favor ending |
+| --- | ---: | ---: | ---: |
+| small.en | 220 ms | 604 ms | 85 ms |
+| medium.en | 45 ms | 384 ms | 0 ms |
+| large-v3-turbo | 184 ms | 584 ms | 65 ms |
+| large-v3 | 764 ms | 1,064 ms | 564 ms |
+
+Keep small.en and fixed padding as defaults. This short clip is a workflow check. Evaluate real movie excerpts and listen for leakage before changing defaults or adding WhisperX. The latter remains conditional because the simpler strategies achieved full interval coverage in this test.
 
 ## Phase 7. Advanced scanning
 

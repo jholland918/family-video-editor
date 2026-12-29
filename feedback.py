@@ -16,9 +16,14 @@ def time_field(ms, duration):
     return field
 
 
-def surrounding(project, start, end):
+def surrounding(project, start, end, preferred=speech.MODEL):
     try:
-        words = speech.cached_words(project.source) or []
+        words = []
+        for model in dict.fromkeys([preferred, *speech.models.REPOS]):
+            words = speech.cached_words(project.source, model)
+            if words:
+                break
+        words = words or []
     except OSError:
         return ""
     return " ".join(w for w, a, b in words if a < end+2000 and b > start-2000)

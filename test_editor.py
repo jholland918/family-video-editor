@@ -226,7 +226,7 @@ def test_speech_fallback(monkeypatch):
     import speech
     attempts = []
 
-    def transcribe(path, duration, device):
+    def transcribe(path, duration, device, name):
         attempts.append(device)
         if device == "cuda":
             raise RuntimeError("CUDA libraries unavailable")

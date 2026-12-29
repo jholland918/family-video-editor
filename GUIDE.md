@@ -41,14 +41,28 @@ The upper timeline covers the whole movie. The lower waveform shows a short sect
 
 ## Scan language
 
-1. Open a movie with audio. Choose **Scan language** and check the word list. Use one word or phrase per line.
-2. Choose how much extra silence to add on each side of a match. Start with **100 ms**. Increase it if the beginning or end of words slips through.
+1. Open a movie with audio. Choose **Scan language** and check the word list. Use one word, phrase or family per line. Choose **Speech model** above the tabs.
+2. Start with **100 ms** of base padding and **Fixed** timing. Adjust them if part of a word slips through.
 3. Choose **Save and scan**. The editor searches English dialogue on the first audio track. You can cancel a running scan and keep the previous review queue.
 4. Open **Review** to check the matches. A suggestion only changes normal playback and export after you approve it.
 
-**What gets matched?** The scan ignores case and punctuation, matches whole words and prefers the longest phrase starting at the same word. Add variants separately. Overlapping voices and music can lead to missed words. For possible nudity, use Scan visuals.
+**What gets matched?** The scan ignores case and punctuation, matches whole words and prefers the longest phrase starting at the same word. Group explicit variants with the | character, for example **color | colour | colors**. Put the preferred label first. The same format handles common mishearings and multi-word variants. The context shows what Whisper heard. Separate lines still work. Add only variants you want flagged. Overlapping voices and music can lead to missed words. For possible nudity, use Scan visuals.
 
 **How long does it take?** A first scan can take a while. Whisper runs locally and downloads its model if missing. The NVIDIA option tries a compatible GPU and falls back to the CPU. Rescans reuse the transcript when the movie and model match.
+
+## Speech models and timing
+
+In **Scan language**, choose **small.en** (the default), **medium.en**, **large-v3-turbo** or **large-v3**. All four scan English dialogue. **Save and scan** remembers your model. Each movie keeps a transcript per model. Changing the word list or timing can reuse the matching transcript.
+
+**Manage models** shows the disk space used locally. Select a model to download or remove its files. Downloads require internet access and can take several GB. A scan that needs an absent model downloads it automatically. Removing the model leaves cached transcripts, edits and references intact.
+
+**Words and timing** lets you save a timing strategy in each profile. For 100 ms of base padding, the options work as follows.
+
+- **Fixed** adds 100 ms before and after the word.
+- **Limit at words** stops extra silence at the adjacent recognized words. This can spare nearby dialogue but can leave no padding for closely spaced words.
+- **Favor ending** adds 50 ms before and 150 ms after the word. Try it if you hear the ends of words.
+
+Use **Preview proposed mute** to check the result. To compare models in Workbench, set the same padding and timing in both columns and change only the model. To test timing, keep the model fixed.
 
 ## Scan visuals
 
@@ -59,7 +73,7 @@ The upper timeline covers the whole movie. The lower waveform shows a short sect
 
 **What the score means.** NudeNet looks for visible breasts, buttocks, genitals and anus. The percentage is the strongest model score in the group. A lower threshold returns more candidates. This scan can miss nudity and flag harmless shots. It does not detect violence or reliably identify suggestive scenes.
 
-**Adjust a scan.** The editor groups nearby hits, includes half a sample interval on both sides and adds your extra time. More frames per second can catch shorter shots and take longer. A scan at the same rate reuses local scores. Changing the rate rebuilds the cache. **Revisit visual decisions** brings back dismissed matches. Saved visual edits covering a whole suggestion stay in effect.
+**Adjust a scan.** The editor groups nearby hits, includes half a sample interval on both sides and adds your extra time. More frames per second can catch shorter shots and take longer. A scan at the same rate reuses local scores. Each rate has a separate cache. Switching back reuses earlier results, including compatible older caches. **Revisit visual decisions** brings back dismissed matches. Saved visual edits covering a whole suggestion stay in effect.
 
 **Keep reviewing.** Language and visual scans share one chronological list. A new scan replaces pending results only for its own type. Cancel preserves the old list. No scan guarantees that a movie is suitable for your family.
 
@@ -88,13 +102,15 @@ Use profiles to keep different word lists and amounts of extra silence. Your ori
 
 ## Use subtitles
 
-In **Scan language**, choose an embedded text track or a matching subtitle file under **Optional subtitles**. The editor looks beside the movie for .srt, .en.srt and .eng.srt files. Use **Open SRT** to pick another file.
+In **Scan language**, open the **Subtitles** tab and choose an embedded text track or a matching subtitle file under **Optional subtitles**. The editor looks beside the movie for .srt, .en.srt and .eng.srt files. Use **Open SRT** to pick another file.
 
 **Speech and subtitles** work together by default when you select subtitles. The editor keeps Whisper's word timings and adds matches it finds only in the subtitles.
 
 **Subtitles only** skips speech recognition. This is a quick way to search captions, but the captions may differ from what you hear.
 
-**Check the gold selection.** A subtitle match covers the whole caption plus padding. Use the waveform to narrow it to the spoken word before approving. Image-based subtitle tracks are unsupported. Exports omit subtitles.
+**Synchronize captions.** With speech enabled, the editor looks for a consistent offset across at least three unique phrases. It leaves captions in place if the evidence is weak. The scan summary shows any applied shift. Use **Additional subtitle shift** to fine-tune the offset in milliseconds. Positive values move captions later. Turn off automatic estimation for a purely manual correction. A constant offset cannot correct changing drift.
+
+**Check the gold selection.** Repeated words in a caption are matched individually. For a missing occurrence, the editor estimates the interval using nearby dialogue or the word's position within a repeated caption. When it lacks useful anchors it can suggest the whole caption. Check the timing on the waveform before approving. Image-based subtitle tracks are unsupported. Exports omit subtitles.
 
 ## Playback and preview
 
@@ -116,8 +132,8 @@ Adding, updating, removing, approving or rejecting saves immediately. Changes in
 
 - **Movie.mp4** is the original video.
 - **Movie.family.json** holds saved edits, review decisions and pending suggestions.
-- **Movie.visual.json** stores local visual scan times, labels and scores. No images are saved in this cache.
-- **Movie.transcript.json** caches recognized dialogue. A fresh speech scan can recreate it.
+- **Movie.transcript.json** caches small.en dialogue. Other models have their own files, such as **Movie.medium.en.transcript.json**.
+- **Movie.2fps.visual.json** stores scores at two samples per second. Other rates use separate files. The older **Movie.visual.json** remains readable.
 
 The app stores word lists in **filters.local.json** in the app folder. Project and transcript files can contain private dialogue. Keep them private when sharing a finished copy.
 
@@ -141,9 +157,9 @@ Exports use the first video and first audio track. They exclude alternate tracks
 2. Select the full passage on the timeline. Open **Workbench** and click **Mark reviewed**. The selection supplies the start and end. Only mark time you have checked. Overlaps merge.
 3. Check the word list. It starts with the active profile. Add variants you want to test. **Use active word list** replaces the draft list. The saved benchmark list stays independent of your profiles.
 4. Check each imported example. Use **Add event** for missing occurrences or **Import saved edit** for older edits. Double-click a row to correct it. Use one event per occurrence with exact spoken times, without safety padding.
-5. Choose **Save as Benchmark Reference**. Under **Run and compare**, try 0 and 100 ms. Both results use one fresh recognition pass on the verified audio.
+5. Choose **Save as Benchmark Reference**. Under **Run and compare**, try 0 and 100 ms. The editor runs each distinct model once on the verified audio and reuses that pass for its timing variations.
 
-**Privacy and scope.** The CPU baseline uses small.en without subtitles, existing edits or cached transcripts. Excerpts may transcribe differently from the whole movie. Private records stay beside the original in Movie.reference.json and Movie.benchmarks. Running a benchmark leaves the movie and editor project alone.
+**Privacy and scope.** The Workbench runs on CPU and excludes subtitles, existing edits and cached transcripts. Excerpts may transcribe differently from the whole movie. Private records stay beside the original in Movie.reference.json and Movie.benchmarks. Running a benchmark leaves the movie and editor project alone.
 
 ## Record missed detections
 
@@ -164,7 +180,7 @@ Choose two saved runs under **Run and compare**. The summary shows verified dura
 - **Timing** shows signed start and end errors. A negative value means early. The summary averages absolute errors over matched targets.
 - **Uncovered** estimates how much target time falls outside suggested mutes. **Excess** measures muted time outside targets. These are interval estimates. Listening is the way to check audible leakage and lost dialogue.
 
-Select a row and use **Play original**, **Play A** or **Play B** for a short audio comparison. The original includes unfiltered audio. Select a run for **Record listening note** and the manual review timer. Pause the timer when taking a break. The shared scan time is shown on both runs.
+Select a row and use **Play original**, **Play A** or **Play B** for a short audio comparison. The original includes unfiltered audio. Select a run for **Record listening note** and the manual review timer. Pause the timer when taking a break. Runs using the same recognition pass show the same scan time.
 
 **Correct reference** opens an event for editing. Check false alarms before adding a missing reference target. Save and rerun to score a correction. Historical results keep their original reference. **Jump to editor** closes the Workbench and selects the interval without creating an edit.
 

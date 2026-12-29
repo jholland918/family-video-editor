@@ -5,19 +5,36 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QPlainTextEdit, QSpinBox, QCheckBox, QMessageBox,
     QDialogButtonBox, QPushButton, QHBoxLayout, QComboBox, QInputDialog, QFileDialog,
+    QTabWidget, QWidget,
 )
 
+import speech_models as models
+from model_dialog import ModelDialog
 from help_dialog import show_help
 from editor import atomic_json
-from speech import DEFAULTS, SETTINGS, tokens
+from speech import DEFAULTS, SETTINGS, TIMINGS, tokens
 
 
 class Filters(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Language filters")
-        self.resize(490, 660)
-        layout = QVBoxLayout(self)
+        self.resize(525, 610)
+        root = QVBoxLayout(self)
+        model_row = QHBoxLayout()
+        model_row.addWidget(QLabel("Speech model"))
+        self.model = QComboBox()
+        self.model.addItems(list(models.REPOS))
+        model_row.addWidget(self.model, 1)
+        manage = QPushButton("Manage models")
+        manage.clicked.connect(self.manage)
+        model_row.addWidget(manage)
+        root.addLayout(model_row)
+        self.tabs = QTabWidget()
+        root.addWidget(self.tabs, 1)
+        dictionary = QWidget()
+        self.tabs.addTab(dictionary, "Words and timing")
+        layout = QVBoxLayout(dictionary)
         self.profile = QComboBox()
         layout.addWidget(QLabel("Filter profile"))
         controls = QHBoxLayout()
@@ -27,20 +44,29 @@ class Filters(QDialog):
             button.clicked.connect(method)
             controls.addWidget(button)
         layout.addLayout(controls)
-        layout.addWidget(QLabel("Words and phrases  ·  One per line"))
+        layout.addWidget(QLabel("One family per line. Separate variants with | (for example, color | colour)."))
         self.words = QPlainTextEdit()
         layout.addWidget(self.words, 1)
         defaults = QPushButton("Restore starter list")
         defaults.clicked.connect(lambda: self.fill(DEFAULTS))
         layout.addWidget(defaults)
         padding_row = QHBoxLayout()
-        padding_row.addWidget(QLabel("Extra silence on each side"))
+        padding_row.addWidget(QLabel("Base padding"))
         self.padding = QSpinBox()
         self.padding.setRange(0, 2000)
         self.padding.setSingleStep(25)
         self.padding.setSuffix(" ms")
         padding_row.addWidget(self.padding)
         layout.addLayout(padding_row)
+        self.timing = QComboBox()
+        for key, text in TIMINGS.items():
+            self.timing.addItem(text, key)
+        self.timing.setToolTip("Fixed adds equal padding. Limit stops at adjacent words. "
+                               "Favor ending puts 25% before and 75% after.")
+        padding_row.addWidget(self.timing)
+        subtitle_page = QWidget()
+        self.tabs.addTab(subtitle_page, "Subtitles")
+        layout = QVBoxLayout(subtitle_page)
         self.sources = QComboBox()
         self.sources.addItem("Speech only", None)
         project = parent.project
@@ -58,12 +84,28 @@ class Filters(QDialog):
         browse.clicked.connect(self.browse)
         source_row.addWidget(browse)
         layout.addLayout(source_row)
-        self.only = QCheckBox("Subtitles only (match entire cues without Whisper)")
+        self.only = QCheckBox("Subtitles only (skip speech recognition)")
         self.only.setEnabled(False)
-        self.sources.currentIndexChanged.connect(lambda i: self.only.setEnabled(i > 0))
         layout.addWidget(self.only)
+        self.align = QCheckBox("Estimate a constant offset from shared dialogue")
+        self.align.setChecked(True)
+        layout.addWidget(self.align)
+        offset_row = QHBoxLayout()
+        offset_row.addWidget(QLabel("Additional subtitle shift"))
+        self.shift = QSpinBox()
+        self.shift.setRange(-120000, 120000)
+        self.shift.setSuffix(" ms")
+        self.shift.setSingleStep(100)
+        offset_row.addWidget(self.shift)
+        layout.addLayout(offset_row)
+        self.sources.currentIndexChanged.connect(self.subtitle_controls)
+        self.only.toggled.connect(self.subtitle_controls)
+        layout.addWidget(QLabel("Positive shifts move captions later. Negative shifts move them earlier."))
+        layout.addStretch()
+        layout = root
         self.gpu = QCheckBox("Use NVIDIA GPU when available")
         self.gpu.setChecked(True)
+        self.subtitle_controls()
         layout.addWidget(self.gpu)
         self.reset = QCheckBox("Review previously dismissed matches again")
         layout.addWidget(self.reset)
@@ -84,6 +126,7 @@ class Filters(QDialog):
             self.profiles = data.get("profiles", {"Family": data})
             self.active = data.get("active", "Family")
             self.gpu.setChecked(data.get("gpu", True))
+            self.model.setCurrentText(data.get("model", models.DEFAULT))
             self.fill(self.profiles[self.active])
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             self.profiles = {"Family": DEFAULTS}
@@ -94,8 +137,22 @@ class Filters(QDialog):
         self.profile.setCurrentText(self.active)
         self.profile.currentTextChanged.connect(self.switch)
 
+    def subtitle_controls(self):
+        selected = self.sources.currentIndex() > 0
+        use_speech = not (selected and self.only.isChecked())
+        self.only.setEnabled(selected)
+        self.align.setEnabled(selected and use_speech)
+        self.shift.setEnabled(selected)
+        self.model.setEnabled(use_speech)
+        self.gpu.setEnabled(use_speech)
+
+    def manage(self):
+        dialog = ModelDialog(self, self.model.currentText())
+        dialog.exec()
+        dialog.deleteLater()
+
     def open_help(self):
-        show_help(self, "Use subtitles" if self.sources.currentIndex() > 0 else "Scan language")
+        show_help(self, "Use subtitles" if self.tabs.currentIndex() or self.sources.currentIndex() > 0 else "Scan language")
 
     def browse(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open subtitles", "", "SubRip (*.srt)")
@@ -106,10 +163,11 @@ class Filters(QDialog):
     def fill(self, settings):
         self.words.setPlainText("\n".join(settings["words"]))
         self.padding.setValue(settings["padding"])
+        self.timing.setCurrentIndex(max(0, self.timing.findData(settings.get("timing", "fixed"))))
 
     def capture(self):
         words = [w.strip() for w in self.words.toPlainText().splitlines() if tokens(w)]
-        return dict(words=words, padding=self.padding.value())
+        return dict(words=words, padding=self.padding.value(), timing=self.timing.currentData())
 
     def switch(self, name):
         self.profiles[self.active] = self.capture()
@@ -143,10 +201,12 @@ class Filters(QDialog):
             return
         self.profiles[self.active] = current
         gpu = self.gpu.isChecked()
-        self.settings = dict(current, gpu=gpu, subtitles=self.sources.currentData(),
+        model = self.model.currentText()
+        self.settings = dict(current, gpu=gpu, model=model, subtitles=self.sources.currentData(),
+                             align=self.align.isChecked(), shift=self.shift.value(),
                              only=self.only.isEnabled() and self.only.isChecked())
         try:
-            atomic_json(SETTINGS, dict(profiles=self.profiles, active=self.active, gpu=gpu))
+            atomic_json(SETTINGS, dict(profiles=self.profiles, active=self.active, gpu=gpu, model=model))
         except OSError as exc:
             QMessageBox.warning(self, "Unable to save filters", str(exc))
             return

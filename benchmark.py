@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from editor import Project, atomic_json
 import speech
+import speech_models as models
 
 KINDS = ("Confirmed", "Missed", "Timing correction", "False alarm", "Intentional exception")
 CATEGORIES = ("Language", "Nudity", "Violence", "Gesture", "Other visual")
@@ -108,11 +109,12 @@ def save_reference(project, ref):
     return data
 
 
-def pair_events(expected, found):
+def pair_events(expected, found, aliases=None):
     """Ordered one-to-one matches per normalized phrase, using unpadded times."""
     pairs = {}
     def phrase(item):
-        return tuple(speech.tokens(item["phrase"]))
+        parts = tuple(speech.tokens(item["phrase"]))
+        return (aliases or {}).get(parts, parts)
     for key in {phrase(e) for e in expected}:
         left = [i for i, e in enumerate(expected) if phrase(e) == key]
         right = [j for j, e in enumerate(found) if phrase(e) == key]
@@ -144,7 +146,7 @@ def pair_events(expected, found):
     return pairs
 
 
-def evaluate(ref, words, padding):
+def evaluate(ref, words, padding, timing="fixed"):
     if not 0 <= padding <= 2000:
         raise ValueError("Padding must be between 0 and 2000 ms.")
     ranges = union(ref["ranges"])
@@ -153,6 +155,7 @@ def evaluate(ref, words, padding):
     if not verified:
         raise ValueError("Mark at least one thoroughly reviewed interval before benchmarking.")
     rows, truth = [], []
+    aliases = speech.families(ref["words"])
     hits = misses = false = exceptions = 0
     for start, end in ranges:
         expected = sorted((e for e in ref["events"] if e["category"] == "Language"
@@ -160,11 +163,12 @@ def evaluate(ref, words, padding):
         raw = [w for w in words if start <= w[1] < end]
         found = [asdict(m) for m in speech.match(raw, dict(words=ref["words"], padding=0),
                                                  end, [], set())]
-        pairs = pair_events(expected, found)
+        pairs = pair_events(expected, found, aliases)
         used = set(pairs.values())
+        settings = dict(words=ref["words"], padding=padding, timing=timing)
+        found = [asdict(m) for m in speech.match(raw, settings, end, [], set())]
         for m in found:
-            m["start"] = max(start, m["start"]-padding)
-            m["end"] = min(end, m["end"]+padding)
+            m["start"] = max(start, m["start"])
         for i, target in enumerate(expected):
             prediction = found[pairs[i]] if i in pairs else None
             if target["kind"] in ("False alarm", "Intentional exception"):
@@ -206,10 +210,10 @@ def evaluate(ref, words, padding):
         stats[edge+"_mae_ms"] = sum(values)/len(values) if values else None
     return stats, rows
 
-def scan(project, ranges):
+def scan(project, ranges, name):
     if not project.audio:
         raise ValueError("Speech benchmarking requires an audio track.")
-    model = speech.load_model("cpu")
+    model = speech.load_model("cpu", name)
     words = []
     with TemporaryDirectory() as tmp:
         clip = Path(tmp) / "excerpt.wav"
@@ -228,37 +232,47 @@ def scan(project, ranges):
     return words
 
 
-def run(project, paddings):
+def run(project, paddings, names=(speech.MODEL,), timings=("fixed",), cases=None):
     ref = read_reference(project)
     ranges = union(ref["ranges"])
-    if not ranges or not paddings or any(not 0 <= p <= 2000 for p in paddings):
-        raise ValueError("Provide reviewed intervals and padding between 0 and 2000 ms.")
+    if not ranges:
+        raise ValueError("Mark at least one verified interval.")
+    if not cases:
+        cases = [(n, p, t) for n in names for p in paddings for t in timings]
+    jobs = {}
+    for name, padding, timing in cases:
+        if name not in models.REPOS or not 0 <= padding <= 2000 or timing not in speech.TIMINGS:
+            raise ValueError("Choose a supported model, padding from 0 to 2000 ms and a supported timing strategy.")
+        jobs.setdefault(name, []).append((padding, timing))
+    batch = uuid4().hex
+    for name, strategies in jobs.items():
+        run_model(project, ref, ranges, batch, name, strategies)
+
+
+def run_model(project, ref, ranges, batch, name, strategies):
     start = time.perf_counter()
-    words = scan(project, ranges)
+    words = scan(project, ranges, name)
     elapsed = time.perf_counter() - start
     if ref["source"] != source_id(project):
         raise ValueError("Movie changed during the benchmark.")
     folder = results_dir(project)
     folder.mkdir(exist_ok=True)
-    batch = uuid4().hex
-    revision_file = (speech.ROOT / ".models" / f"models--Systran--faster-whisper-{speech.MODEL}"
-                     / "refs" / "main")
-    revision = revision_file.read_text().strip() if revision_file.is_file() else None
-    for padding in dict.fromkeys(paddings):
+    revision = models.revision(name)
+    for padding, timing in dict.fromkeys(strategies):
         start = time.perf_counter()
-        stats, rows = evaluate(ref, words, padding)
+        stats, rows = evaluate(ref, words, padding, timing)
         run = dict(version=1, batch=batch, created=datetime.now(timezone.utc).isoformat(),
-                   model=speech.MODEL, model_revision=revision, device="cpu", compute_type="int8",
+                   model=name, model_revision=revision, device="cpu", compute_type="int8",
                    hardware=platform.processor() or platform.machine(), platform=platform.platform(),
                    packages={p: version(p) for p in ("faster-whisper", "ctranslate2", "av")},
-                   settings=dict(padding=padding, language="en", vad=True, track=0,
+                   settings=dict(padding=padding, timing=timing, language="en", vad=True, track=0,
                                  condition_on_previous_text=False, match_tolerance_ms=250),
                    reference=ref, scan_seconds=elapsed, scoring_seconds=time.perf_counter()-start,
                    review_seconds=0, observations={}, stats=stats, rows=rows)
-        path = folder / f"{batch}-{padding}.json"
+        path = folder / f"{batch}-{name}-{padding}-{timing}.json"
         atomic_json(path, run)
         scope = "whole movie" if stats["full_movie"] else "excerpt"
-        print(f"{scope} {stats['verified_ms']/1000:g}s, {padding} ms padding, "
+        print(f"{name} {timing} / {scope} {stats['verified_ms']/1000:g}s, {padding} ms padding, "
               f"{stats['misses']} missed, {stats['false_alarms']} false alarms, "
               f"{stats['uncovered_ms']} ms uncovered, {stats['excess_ms']} ms excess", flush=True)
         print(path, flush=True)
@@ -275,8 +289,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("movie", type=Path, help="Original MP4 with a saved .reference.json")
     parser.add_argument("--padding", nargs="+", type=int, default=[0, 100], metavar="MS")
+    parser.add_argument("--models", nargs="+", choices=list(models.REPOS), default=[speech.MODEL])
+    parser.add_argument("--timing", nargs="+", choices=list(speech.TIMINGS), default=["fixed"])
+    parser.add_argument("--case", action="append", nargs=3, metavar=("MODEL", "MS", "TIMING"),
+                        help="Run only the specified cases, one --case per comparison column.")
     args = parser.parse_args()
     try:
-        run(Project.open(args.movie.resolve(), load_edits=False), args.padding)
+        cases = [(name, int(ms), mode) for name, ms, mode in args.case or []]
+        run(Project.open(args.movie.resolve(), load_edits=False), args.padding, args.models,
+            args.timing, cases)
     except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Benchmark failed: {exc}\n")

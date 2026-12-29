@@ -21,7 +21,15 @@ Open the original MP4 and select **Workbench**. Check the reference events and w
 uv run python benchmark.py "E:\Movies\Movie.mp4" --padding 0 100 200
 ```
 
-The CLI reads the matching `Movie.reference.json`, runs English Whisper `small.en` on CPU once for all padding values and saves separate JSON reports in `Movie.benchmarks\`. It ignores the editing project, subtitle matches and transcript cache. Reference files and reports contain private text and are excluded from Git. See [Detection Workbench](GUIDE.md#detection-workbench) for scope and scoring.
+The CLI reads the matching `Movie.reference.json`, runs each selected Whisper model on CPU once for all timing settings and saves separate JSON reports in `Movie.benchmarks`. It ignores the editing project, subtitle matches and transcript cache. Reference files and reports contain private text and are excluded from Git. See [Detection Workbench](GUIDE.md#detection-workbench) for scope and scoring.
+
+To compare models and padding strategies, use the A/B controls in Workbench or run the full set of combinations.
+
+```powershell
+uv run python benchmark.py "E:\Movies\Movie.mp4" --models small.en medium.en large-v3-turbo large-v3 --padding 100 200 --timing fixed limit tail
+```
+
+Choose **Scan language** and **Manage models** for local downloads, sizes and removal. All four models together take about 6.7 GB. The editor keeps the original small.en cache format and stores additional transcripts and visual sampling rates separately.
 
 ## Development
 

@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QKeySequence, QShortcut
 
 import benchmark as bench
+import speech_models as models
+from speech import TIMINGS
 from editor import atomic_json
 from feedback import EventDialog, time_field
 from help_dialog import show_help
@@ -300,8 +302,22 @@ class Workbench(QDialog):
         self.run_button = button("Run benchmark", self.run, True)
         self.cancel = button("Cancel run", self.stop)
         self.cancel.hide()
-        row(layout, QLabel("small.en  ·  CPU  ·  Padding A"), self.pads[0], QLabel("B"), self.pads[1],
-            self.run_button, self.cancel, None)
+        self.models, self.timing = [], []
+        config = QHBoxLayout()
+        layout.addLayout(config)
+        for side, pad in zip("AB", self.pads):
+            model = QComboBox()
+            model.addItems(list(models.REPOS))
+            self.models.append(model)
+            timing = QComboBox()
+            for key, text in TIMINGS.items():
+                timing.addItem(text, key)
+            timing.setToolTip("Limit stops at adjacent words. Favor ending puts 25% before and 75% after.")
+            self.timing.append(timing)
+            for widget in (QLabel(side), model, pad, timing):
+                config.addWidget(widget)
+        config.addWidget(self.run_button)
+        config.addWidget(self.cancel)
         self.scope = label("")
         self.scope.setObjectName("accent")
         layout.addWidget(self.scope)
@@ -315,7 +331,10 @@ class Workbench(QDialog):
             picker.setMinimumWidth(235)
             picker.currentIndexChanged.connect(self.compare)
             self.pickers.append(picker)
-            row(col, QLabel(side, objectName="accent"), picker)
+            line = QHBoxLayout()
+            line.addWidget(QLabel(side, objectName="accent"))
+            line.addWidget(picker, 1)
+            col.addLayout(line)
             summary_label = label("")
             self.summaries.append(summary_label)
             col.addWidget(summary_label)
@@ -351,20 +370,30 @@ class Workbench(QDialog):
         if not self.ref["ranges"] or not self.project.audio:
             self.status.setText("Choose a movie with audio and mark a reviewed range in Reference.")
             return
+        names = [model.currentText() for model in self.models]
+        if len({(n, p.value(), t.currentData()) for n, p, t in zip(names, self.pads, self.timing)}) == 1:
+            self.status.setText("Change the model, padding or timing in one column to compare two settings.")
+            return
+        missing = list(dict.fromkeys(n for n in names if not models.installed(n)))
+        if missing and QMessageBox.question(self, "Download speech models",
+                f"Download {', '.join(missing)} for the CPU benchmark? This can use several GB.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         self.end_timer()
         self.stop_audio()
         self.running(True)
         self.cancelled = False
         self.status.setText("Starting benchmark...")
-        self.worker.start(str(Path(sys.executable).with_name("python.exe")),
-                          ["-u", str(Path(bench.__file__)), str(self.project.source), "--padding",
-                           *[str(p.value()) for p in self.pads]])
+        args = ["-u", str(Path(bench.__file__)), str(self.project.source)]
+        for name, pad, timing in zip(names, self.pads, self.timing):
+            args.extend(["--case", name, str(pad.value()), timing.currentData()])
+        self.worker.start(str(Path(sys.executable).with_name("python.exe")), args)
 
     def running(self, busy):
         self.tabs.setTabEnabled(0, not busy)
         self.run_button.setEnabled(not busy)
         self.cancel.setVisible(busy)
-        for field in self.pads:
+        for field in self.pads + self.models + self.timing:
             field.setEnabled(not busy)
 
     def log(self):
@@ -388,7 +417,7 @@ class Workbench(QDialog):
             self.status.setText("Benchmark cancelled.")
         elif not code:
             self.load_runs()
-            self.status.setText("Benchmark saved. Both padding settings use the same recognition pass.")
+            self.status.setText("Benchmark saved. Each distinct model ran once on the same reviewed intervals.")
         else:
             self.status.setText("Benchmark failed. " + self.status.text())
 
@@ -409,7 +438,8 @@ class Workbench(QDialog):
             for path in paths:
                 run = self.runs[path]
                 date = datetime.fromisoformat(run["created"]).astimezone().strftime("%b %d %H:%M:%S")
-                picker.addItem(f"{date}   /   {run['settings']['padding']} ms", path)
+                mode = run["settings"].get("timing", "fixed")
+                picker.addItem(f"{run['model']}   /   {run['settings']['padding']} ms {mode}   /   {date}", path)
             if paths:
                 paired = len(paths) > 1 and self.runs[paths[0]]["batch"] == self.runs[paths[1]]["batch"]
                 picker.setCurrentIndex(1-i if paired else min(i, len(paths)-1))
@@ -423,7 +453,7 @@ class Workbench(QDialog):
         self.results.setRowCount(0)
         self.description.setText("")
         if not self.runs:
-            self.scope.setText("Enter two padding values to compare on the same audio. Zero adds no extra silence."
+            self.scope.setText("Compare CPU models or timing strategies on the same reviewed audio. Zero adds no extra silence."
                                if self.ref["ranges"] and not self.dirty else
                                "Save verified speech intervals in Reference, then run a benchmark.")
             return

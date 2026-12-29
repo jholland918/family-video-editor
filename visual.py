@@ -21,9 +21,23 @@ def identity(source, fps):
     return ["nudenet-320-v1", source.name, stat.st_size, stat.st_mtime_ns, fps]
 
 
+def cache_file(source, fps):
+    return source.with_suffix(f".{fps}fps.visual.json")
+
+
 def cached_hits(source, fps):
+    # Before model-specific caches, any one sample rate could occupy this file.
+    paths = [source.with_suffix(".visual.json"), cache_file(source, fps)]
+    for path in sorted((p for p in paths if p.exists()), key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        hits = read_hits(path, source, fps)
+        if hits is not None:
+            return hits
+    return None
+
+
+def read_hits(path, source, fps):
     try:
-        data = json.loads(source.with_suffix(".visual.json").read_text(encoding="utf8"))
+        data = json.loads(path.read_text(encoding="utf8"))
         if data["source"] != identity(source, fps):
             return None
         hits = data["hits"]
@@ -104,7 +118,7 @@ def scan(source, duration, fps, detector=None):
         raise ValueError("No timestamped video frames could be decoded.")
     if fingerprint != identity(source, fps):
         raise ValueError("Movie changed during the scan. Please scan again.")
-    atomic_json(source.with_suffix(".visual.json"), dict(source=fingerprint, hits=hits))
+    atomic_json(cache_file(source, fps), dict(source=fingerprint, hits=hits))
 
 
 if __name__ == "__main__":

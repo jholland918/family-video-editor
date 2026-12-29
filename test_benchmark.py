@@ -78,7 +78,7 @@ def test_runner_and_comparison(movie, monkeypatch):
     original = {p: p.read_bytes() for p in movie.source.parent.iterdir()}
     bench.save_reference(movie, reference(movie))
     calls = []
-    monkeypatch.setattr(bench.speech, "load_model", lambda device: calls.append(device))
+    monkeypatch.setattr(bench.speech, "load_model", lambda device, name: calls.append(device))
 
     def recognize(model, source):
         assert source.is_file()
