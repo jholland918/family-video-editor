@@ -1,0 +1,17 @@
+QWidget { background: #10151e; color: #e5ecf6; font: 10pt "Segoe UI"; }
+QFrame#panel, QListWidget { background: #19212e; border-radius: 14px; }
+QLabel { background: transparent; color: #aebcd0; }
+QLabel#title { font-size: 15pt; font-weight: 600; color: #f2f5fb; }
+QLabel#accent { color: #61ddc2; font-weight: 600; }
+QLabel#welcome { background: #080c12; font-size: 13pt; border: 1px dashed #44546b; border-radius: 12px; }
+QPushButton, QTimeEdit, QComboBox { padding: 9px 13px; border: 1px solid #354256; border-radius: 7px; background: #243044; }
+QPushButton:hover, QListWidget::item:hover { background: #35455c; }
+QPushButton#primary { background: #61ddc2; color: #0e2425; font-weight: 600; border: none; }
+QPushButton#primary:hover { background: #95f1dc; }
+QPushButton:disabled, QPushButton#primary:disabled { background: #1c2635; color: #75849a; }
+QTimeEdit { font: 11pt Consolas; }
+QListWidget { border: none; outline: none; }
+QListWidget::item { padding: 11px 4px; border-bottom: 1px solid #2b3749; }
+QListWidget::item:selected { background: #35455c; }
+QProgressBar { text-align: center; }
+QProgressBar::chunk { background: #247765; }

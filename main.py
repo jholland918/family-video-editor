@@ -1,0 +1,480 @@
+﻿import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PySide6.QtCore import Qt, QTime, QUrl, QProcess, Signal
+from PySide6.QtGui import QColor, QPainter, QShortcut, QKeySequence
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtWidgets import (
+    QApplication, QWidget, QLabel, QPushButton, QFileDialog, QMessageBox,
+    QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem, QTimeEdit,
+    QStackedWidget, QFrame, QProgressBar, QComboBox, QCheckBox,
+)
+
+from editor import Edit, Project, render_args
+
+FORMAT = "HH:mm:ss.zzz"
+COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff"}
+
+
+def stamp(ms):
+    return QTime.fromMSecsSinceStartOfDay(ms).toString(FORMAT)
+
+
+def button(title, handler, style=""):
+    b = QPushButton(title, objectName=style)
+    b.setCursor(Qt.PointingHandCursor)
+    b.clicked.connect(lambda: handler())
+    b.setFocusPolicy(Qt.NoFocus)
+    return b
+
+
+def row(parent, *widgets):
+    layout = QHBoxLayout()
+    for widget in widgets:
+        if widget is None:
+            layout.addStretch()
+        else:
+            layout.addWidget(widget)
+    parent.addLayout(layout)
+
+
+class Timeline(QWidget):
+    seek = Signal(int)
+    select = Signal(int, int)
+    duration = 1
+    position = 0
+    selection = (0, 0)
+    edits = ()
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(64)
+        self.setCursor(Qt.CrossCursor)
+        self.setToolTip("Click to seek or drag across the track to select a range")
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        width = self.width() - 12
+
+        def x(t):
+            return 6 + round(width * t / self.duration)
+
+        painter.fillRect(6, 14, width, 34, QColor("#333e50"))
+        for tick in range(41):
+            painter.fillRect(6 + round(tick * width / 40), 7, 1,
+                             7 if tick % 5 == 0 else 3, QColor("#788699"))
+        for e in self.edits:
+            painter.fillRect(x(e.start), 16 if e.action == "Mute" else 32,
+                             max(2, x(e.end) - x(e.start)), 14, QColor(COLORS[e.action]))
+        a, b = map(x, self.selection)
+        if b > a:
+            painter.fillRect(a, 13, b-a, 36, QColor(255, 255, 255, 40))
+            painter.setPen(QColor("#f8cf75"))
+            painter.drawRect(a, 13, b-a, 36)
+        painter.fillRect(x(self.position), 4, 2, 51, QColor("white"))
+
+    def time_at(self, event):
+        ratio = (event.position().x() - 6) / (self.width() - 12)
+        return round(max(0, min(1, ratio)) * self.duration)
+
+    def mousePressEvent(self, event):
+        self.anchor = self.time_at(event)
+        self.seek.emit(self.anchor)
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.LeftButton:
+            t = self.time_at(event)
+            self.select.emit(min(self.anchor, t), max(self.anchor, t))
+            self.seek.emit(t)
+
+
+class Window(QWidget):
+    project = None
+    preview = None
+    work = None
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Family Video Editor")
+        self.resize(1160, 740)
+        self.setAcceptDrops(True)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 18, 24, 18)
+        root.setSpacing(16)
+        self.open_button = button("Open MP4", self.choose)
+        self.export = button("Export copy", self.export_copy, "primary")
+        row(root, QLabel("Family Video Editor", objectName="title"), None,
+            self.open_button, self.export)
+        self.body = QWidget()
+        root.addWidget(self.body, 1)
+        split = QHBoxLayout(self.body)
+        split.setContentsMargins(0, 0, 0, 0)
+        split.setSpacing(18)
+        left = QVBoxLayout()
+        split.addLayout(left, 1)
+
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.video = QVideoWidget()
+        self.player.setVideoOutput(self.video)
+        self.screen = QStackedWidget()
+        welcome = QLabel("Drop an MP4 here\n\nOr choose Open MP4 to start editing",
+                         alignment=Qt.AlignCenter, objectName="welcome")
+        self.screen.addWidget(welcome)
+        self.screen.addWidget(self.video)
+        self.black = QWidget()
+        self.black.setStyleSheet("background: black;")
+        self.screen.addWidget(self.black)
+        left.addWidget(self.screen, 1)
+        self.play = button("Play", self.toggle)
+        self.clock = QLabel()
+        self.back = button("Back to movie", self.original, "primary")
+        self.back.hide()
+        self.mode = QLabel("", objectName="accent")
+        self.filtered = QCheckBox("Apply edits")
+        self.filtered.setChecked(True)
+        self.filtered.setFocusPolicy(Qt.NoFocus)
+        self.filtered.setToolTip("Uncheck to compare with the original. Export always applies saved edits.")
+        self.filtered.toggled.connect(lambda: self.apply_edits(self.track.position))
+        row(left, self.play, self.clock, None, self.mode, self.filtered, self.back)
+        self.track = Timeline()
+        left.addWidget(self.track)
+        self.track.seek.connect(self.seek)
+        self.track.select.connect(self.select)
+        self.pending_seek = None
+        self.player.mediaStatusChanged.connect(self.media_status)
+        self.player.positionChanged.connect(self.position)
+        self.player.tracksChanged.connect(self.first_tracks)
+        self.player.playbackStateChanged.connect(
+            lambda _: self.play.setText("Pause" if self.player.isPlaying() else "Play"))
+        self.player.errorOccurred.connect(lambda _, msg: self.status.setText(msg))
+
+        self.panel = QFrame(objectName="panel")
+        self.panel.setFixedWidth(342)
+        split.addWidget(self.panel)
+        right = QVBoxLayout(self.panel)
+        right.setContentsMargins(16, 16, 16, 16)
+        right.setSpacing(12)
+        self.count = QLabel("Edits", objectName="title")
+        row(right, self.count, None, button("+ New", self.new))
+        self.items = QListWidget()
+        self.items.currentRowChanged.connect(self.pick)
+        right.addWidget(self.items, 1)
+        right.addWidget(QLabel("Drag on the timeline or mark during playback."))
+        self.start, self.end = QTimeEdit(), QTimeEdit()
+        for field, label in [(self.start, "Mark in    I"), (self.end, "Mark out  O")]:
+            field.setDisplayFormat(FORMAT)
+            field.timeChanged.connect(self.highlight)
+            row(right, button(label, lambda f=field: self.mark(f)), field)
+        self.action = QComboBox()
+        self.action.addItems(list(COLORS))
+        right.addWidget(self.action)
+        self.save = button("Add edit", self.commit, "primary")
+        self.remove = button("Remove", self.delete)
+        row(right, self.remove, self.save)
+        self.review = button("Preview saved edit", self.preview_edit)
+        right.addWidget(self.review)
+
+        self.status = QLabel("Ready")
+        self.status.setWordWrap(True)
+        self.progress = QProgressBar()
+        self.progress.setFixedWidth(160)
+        self.cancel = button("Cancel", self.stop_render)
+        row(root, self.status, None, self.progress, self.cancel)
+        self.process = QProcess(self)
+        self.process.finished.connect(self.finished)
+        self.process.errorOccurred.connect(self.process_error)
+        self.process.readyReadStandardOutput.connect(self.progress_update)
+        self.busy(False)
+        self.body.setEnabled(False)
+        for key, callback in [("Space", self.toggle), ("I", lambda: self.mark(self.start)),
+                              ("O", lambda: self.mark(self.end)), ("Esc", self.original)]:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(callback)
+
+    def first_tracks(self):
+        # Match FFmpeg's explicit stream selection, even if another language is default.
+        if self.player.audioTracks() and self.player.activeAudioTrack() != 0:
+            self.player.setActiveAudioTrack(0)
+        if self.player.videoTracks() and self.player.activeVideoTrack() != 0:
+            self.player.setActiveVideoTrack(0)
+        if self.player.activeSubtitleTrack() != -1:
+            self.player.setActiveSubtitleTrack(-1)
+
+    def choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open movie", "", "Movies (*.mp4)")
+        if path:
+            self.load(Path(path))
+
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls()
+        if not self.work and urls and urls[0].toLocalFile().lower().endswith(".mp4"):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        self.load(Path(event.mimeData().urls()[0].toLocalFile()))
+
+    def load(self, path):
+        try:
+            project = Project.open(path)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+            QMessageBox.warning(self, "Cannot open movie", str(exc))
+            return
+        self.original()
+        self.pending_seek = None
+        self.project = project
+        self.filtered.setChecked(True)
+        self.last_edit = None
+        self.setWindowTitle(f"{path.name}  ·  Family Video Editor")
+        self.body.setEnabled(True)
+        self.screen.setCurrentWidget(self.video)
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        self.track.duration = project.duration
+        self.position(0)
+        for field in [self.start, self.end]:
+            field.setMaximumTime(QTime.fromMSecsSinceStartOfDay(project.duration))
+        self.action.setCurrentIndex(0 if project.audio else 1)
+        self.refresh()
+        self.new()
+        self.status.setText(f"{path.name}   /   Edits save beside the original MP4")
+
+    def position(self, ms):
+        if self.project:
+            duration = self.player.duration() if self.preview else self.project.duration
+            self.clock.setText(f"{stamp(ms)}  /  {stamp(duration)}")
+            if not self.preview:
+                self.apply_edits(ms)
+                self.track.position = ms
+                self.track.update()
+
+    def apply_edits(self, ms):
+        if not self.project:
+            return
+        # Rendered clips already contain the filters and use a different time origin.
+        enabled = self.filtered.isChecked() and not self.preview
+        active = {e.action for e in self.project.edits if enabled and e.start <= ms < e.end}
+        self.audio.setMuted("Mute" in active)
+        self.screen.setCurrentWidget(self.black if "Blackout" in active else self.video)
+        if self.preview:
+            label = "PREVIEW"
+        elif not enabled:
+            label = "ORIGINAL"
+        else:
+            label = " + ".join(name for action, name in
+                               [("Mute", "MUTED"), ("Blackout", "BLACKOUT")]
+                               if action in active) or "FILTERED"
+        self.mode.setText(label)
+
+    def toggle(self):
+        if self.project and not self.work:
+            self.player.pause() if self.player.isPlaying() else self.player.play()
+
+    def media_status(self, status):
+        if status == QMediaPlayer.MediaStatus.LoadedMedia and self.pending_seek is not None:
+            ms, self.pending_seek = self.pending_seek, None
+            self.player.setPosition(ms)
+
+    def seek(self, ms):
+        if self.player.mediaStatus() == QMediaPlayer.MediaStatus.LoadingMedia:
+            self.pending_seek = ms
+            self.position(ms)
+            return
+        self.player.pause()
+        self.player.setPosition(ms)
+
+    def mark(self, field):
+        if self.project and not self.work and not self.preview:
+            field.setTime(QTime.fromMSecsSinceStartOfDay(self.player.position()))
+
+    def highlight(self):
+        self.track.selection = tuple(f.time().msecsSinceStartOfDay() for f in (self.start, self.end))
+        self.track.update()
+
+    def select(self, a, b):
+        self.start.setTime(QTime.fromMSecsSinceStartOfDay(a))
+        self.end.setTime(QTime.fromMSecsSinceStartOfDay(b))
+
+    def new(self):
+        self.items.setCurrentRow(-1)
+        pos = self.player.position()
+        self.select(pos, min(pos + 1000, self.project.duration))
+        self.pick(-1)
+
+    def pick(self, index):
+        self.remove.setEnabled(index >= 0)
+        self.review.setEnabled(bool(self.project.edits))
+        self.review.setText("Preview selected edit" if index >= 0 else "Preview last saved edit")
+        self.save.setText("Update edit" if index >= 0 else "Add edit")
+        if index >= 0:
+            e = self.project.edits[index]
+            self.select(e.start, e.end)
+            self.action.setCurrentText(e.action)
+            self.seek(e.start)
+
+    def refresh(self):
+        self.items.clear()
+        self.track.edits = self.project.edits
+        self.apply_edits(self.track.position)
+        self.track.update()
+        self.count.setText(f"Edits  ·  {len(self.project.edits)}")
+        for e in self.project.edits:
+            item = QListWidgetItem(f"{e.action}    {stamp(e.start)} – {stamp(e.end)}")
+            item.setForeground(QColor(COLORS[e.action]))
+            self.items.addItem(item)
+        self.export.setEnabled(bool(self.project.edits))
+
+    def commit(self):
+        return self.persist(Edit(*self.track.selection, self.action.currentText()))
+
+    def delete(self):
+        self.persist(None)
+
+    def persist(self, edit):
+        edits = self.project.edits.copy()
+        index = self.items.currentRow()
+        if index >= 0:
+            edits.pop(index)
+        if edit:
+            edits.append(edit)
+        try:
+            self.project.save(edits)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "Cannot save edit", str(exc))
+            return
+        self.refresh()
+        self.new()
+        self.last_edit = edit
+        self.status.setText(f"Saved  ·  {self.project.file.name}")
+
+    def preview_edit(self):
+        index = self.items.currentRow()
+        e = self.project.edits[index]
+        if index < 0 and self.last_edit in self.project.edits:
+            e = self.last_edit
+        self.render(None, (max(0, e.start - 2000), min(self.project.duration, e.end + 2000)))
+
+    def export_copy(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Choose a new filename", str(self.project.source.with_stem(
+                self.project.source.stem + " - Family")), "Movie (*.mp4)",
+            options=QFileDialog.DontConfirmOverwrite)
+        if path:
+            target = Path(path).with_suffix(".mp4")
+            if target.exists():
+                QMessageBox.warning(self, "File exists", "Choose a new filename to keep existing files safe.")
+                return
+            self.render(target, None)
+
+    def busy(self, active):
+        self.progress.setVisible(active)
+        self.cancel.setVisible(active)
+        self.open_button.setEnabled(not active)
+        self.body.setEnabled(not active)
+        self.export.setEnabled(bool(not active and self.project and self.project.edits))
+
+    def render(self, target, span):
+        self.player.pause()
+        try:
+            self.work = TemporaryDirectory(dir=target.parent if target else None,
+                                           ignore_cleanup_errors=True)
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot create output", str(exc))
+            return
+        self.target = target
+        self.clip = Path(self.work.name) / "render.mp4"
+        self.total = span[1] - span[0] if span else self.project.duration
+        self.cancelled = False
+        self.progress.setValue(0)
+        self.busy(True)
+        self.status.setText("Exporting copy…" if target else "Rendering preview…")
+        self.process.start("ffmpeg", render_args(self.project, self.clip, span))
+
+    def progress_update(self):
+        while self.process.canReadLine():
+            line = bytes(self.process.readLine())
+            if line.startswith(b"out_time_us="):
+                value = line.split(b"=")[1].strip()
+                if value.isdigit():
+                    self.progress.setValue(min(100, int(value) // (10 * self.total)))
+
+    def stop_render(self):
+        self.cancelled = True
+        self.process.kill()
+
+    def process_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.finished(1)
+
+    def finished(self, code):
+        errors = bytes(self.process.readAllStandardError()).decode(errors="replace")
+        self.busy(False)
+        try:
+            if self.cancelled:
+                self.status.setText("Cancelled")
+            elif code:
+                self.status.setText("Render failed")
+                QMessageBox.warning(self, "FFmpeg error", errors[-1500:] or self.process.errorString())
+            elif self.target:
+                # Windows rename fails if another file appeared during the render.
+                self.clip.rename(self.target)
+                self.status.setText(f"Exported  ·  {self.target}")
+            else:
+                self.resume_at = self.track.position
+                self.pending_seek = None
+                self.preview, self.work = self.work, None
+                self.panel.setEnabled(False)
+                self.track.setEnabled(False)
+                self.export.setEnabled(False)
+                self.back.show()
+                self.filtered.hide()
+                self.apply_edits(0)
+                self.status.setText("Filtered clip  ·  All saved edits in this range are applied")
+                self.player.setSource(QUrl.fromLocalFile(str(self.clip)))
+                self.player.play()
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot finish export", str(exc))
+            self.status.setText("Export failed")
+        finally:
+            if self.work:
+                self.work.cleanup()
+                self.work = None
+
+    def original(self):
+        if self.preview:
+            self.player.stop()
+            self.player.setSource(QUrl.fromLocalFile(str(self.project.source)))
+            self.seek(self.resume_at)
+            self.preview.cleanup()
+            self.preview = None
+            self.panel.setEnabled(True)
+            self.track.setEnabled(True)
+            self.export.setEnabled(True)
+            self.back.hide()
+            self.filtered.show()
+            self.position(self.resume_at)
+            self.status.setText(self.project.source.name)
+
+    def closeEvent(self, event):
+        if self.work:
+            self.stop_render()
+            self.process.waitForFinished()
+        self.player.setSource(QUrl())
+        if self.preview:
+            self.preview.cleanup()
+        event.accept()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setStyleSheet(Path(__file__).with_name("theme.qss").read_text())
+    window = Window()
+    window.show()
+    if len(sys.argv) > 1:
+        window.load(Path(sys.argv[1]).resolve())
+    sys.exit(app.exec())
+
