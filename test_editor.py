@@ -824,3 +824,134 @@ def test_mask_words(movie):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_new_edit_at_playhead(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from main import QApplication, Window
+    app = QApplication.instance() or QApplication([])
+    saved = [Edit(200, 500, "Mute")]
+    movie.save(saved)
+    window = Window()
+    window.show()
+    window.activateWindow()
+    try:
+        window.load(movie.source)
+        for _ in range(100):
+            QTest.qWait(20)
+            if window.player.duration():
+                break
+        window.zoom.setCurrentIndex(0)
+        window.items.setCurrentRow(0)
+        window.seek(2600)
+        window.player.play()
+        QTest.qWait(100)
+        assert window.player.isPlaying()
+        window.add.click()
+        pos = window.player.position()
+        assert not window.player.isPlaying()
+        assert window.items.currentRow() == -1 and window.save.text() == "Add edit"
+        assert window.wave.start == pos - 2000
+        assert window.wave.selection == window.track.selection == (pos, pos + 1000)
+        assert "gold handles" in window.status.text()
+        assert "New edit" in window.hint.text()
+        window.seek(5800)
+        QTest.keyClick(window, Qt.Key_N, Qt.ControlModifier)
+        assert window.track.selection == (5800, movie.duration)
+        assert Project.open(movie.source).edits == saved
+        assert not window.undo_stack
+        window.save.click()
+        assert Project.open(movie.source).edits == [*saved, Edit(5800, movie.duration, "Mute")]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_timeline_scrub(movie, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QEvent, QPoint, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtTest import QTest
+    from main import QApplication, Window, QToolTip, stamp
+    app = QApplication.instance() or QApplication([])
+    saved = [Edit(500, 1200, "Mute"), Edit(2000, 3000, "Blackout"), Edit(3100, 3600, "Blur")]
+    movie.save(saved)
+    window = Window()
+    window.show()
+    track = window.track
+
+    def point(percent):
+        return QPoint(6 + round((track.width() - 12) * percent / 100), 27)
+
+    def time_at(percent):
+        return round((point(percent).x() - 6) * movie.duration / (track.width() - 12))
+
+    try:
+        window.load(movie.source)
+        for _ in range(100):
+            QTest.qWait(20)
+            if window.player.duration():
+                break
+        window.zoom.setCurrentIndex(0)
+        window.items.setCurrentRow(0)
+        window.select(700, 1100)
+        centers = []
+        original_center = window.wave.center
+        def center(ms):
+            centers.append(ms)
+            original_center(ms)
+        monkeypatch.setattr(window.wave, "center", center)
+        seeks = []
+        track.seek.connect(seeks.append)
+        tooltips = []
+        monkeypatch.setattr(QToolTip, "showText", lambda pos, text, owner: tooltips.append(text))
+        # Send hover directly so offscreen windows from other tests cannot intercept it.
+        pos = point(40)
+        app.sendEvent(track, QMouseEvent(QEvent.MouseMove, pos, track.mapToGlobal(pos),
+                                         Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        assert tooltips[-1] == stamp(time_at(40))
+        QTest.mousePress(track, Qt.LeftButton, pos=point(40))
+        assert window.screen.currentWidget() == window.black
+        assert window.audio.isMuted()
+        for percent in range(45, 56):
+            QTest.mouseMove(track, point(percent))
+        QTest.qWait(110)
+        assert len(seeks) < 6 and seeks[-1] == time_at(55)
+        assert window.live_effect == "Blur"
+        sink = window.video.videoSink()
+        for _ in range(50):
+            if abs(sink.videoFrame().startTime() // 1000 - time_at(55)) < 50:
+                break
+            QTest.qWait(10)
+        assert abs(sink.videoFrame().startTime() // 1000 - time_at(55)) < 50
+        assert not centers
+        QTest.mouseMove(track, point(80))
+        QTest.mouseRelease(track, Qt.LeftButton, pos=point(85))
+        for _ in range(50):
+            QTest.qWait(10)
+            if window.screen.currentWidget() == window.video:
+                break
+        assert abs(sink.videoFrame().startTime() // 1000 - time_at(85)) < 50
+        assert window.player.position() == time_at(85)
+        assert not window.player.isPlaying() and not window.audio.isMuted()
+        assert window.screen.currentWidget() == window.video
+        assert centers == [time_at(85)]
+        assert window.items.currentRow() == 0
+        assert window.wave.selection == track.selection == (700, 1100)
+        QTest.mouseClick(track, Qt.LeftButton, pos=point(15))
+        assert window.audio.isMuted() and not window.player.isPlaying()
+        window.filtered.click()
+        window.player.play()
+        QTest.qWait(60)
+        QTest.mousePress(track, Qt.LeftButton, pos=point(40))
+        assert not window.player.isPlaying() and window.audio.isMuted()
+        assert window.screen.currentWidget() == window.video
+        QTest.mouseRelease(track, Qt.LeftButton, pos=point(45))
+        assert window.player.isPlaying() and not window.audio.isMuted()
+        assert window.wave.selection == (700, 1100)
+        assert window.project.edits == saved and not window.undo_stack
+    finally:
+        window.close()
+        app.processEvents()

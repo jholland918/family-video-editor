@@ -76,8 +76,9 @@ def row(parent, *widgets):
 
 
 class Timeline(QWidget):
+    scrub_started = Signal()
     seek = Signal(int)
-    select = Signal(int, int)
+    scrub_finished = Signal(int)
     duration = 1
     position = 0
     selection = (0, 0)
@@ -86,8 +87,12 @@ class Timeline(QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedHeight(64)
-        self.setCursor(Qt.CrossCursor)
-        self.setToolTip("Click to seek or drag across the track to select a range")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMouseTracking(True)
+        self.scrubbing = False
+        self.target = 0
+        self.throttle = QTimer(self, interval=55, singleShot=True, timerType=Qt.PreciseTimer)
+        self.throttle.timeout.connect(self.preview_target)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -103,26 +108,46 @@ class Timeline(QWidget):
         for e in self.edits:
             painter.fillRect(x(e.start), 16 + 10 * (0 if e.action == "Mute" else 2 if e.action == "Skip" else 1),
                              max(2, x(e.end) - x(e.start)), 9, QColor(COLORS[e.action]))
-        a, b = map(x, self.selection)
-        if b > a:
-            painter.fillRect(a, 13, b-a, 36, QColor(255, 255, 255, 40))
-            painter.setPen(QColor("#f8cf75"))
-            painter.drawRect(a, 13, b-a, 36)
-        painter.fillRect(x(self.position), 4, 2, 51, QColor("white"))
+        playhead = self.target if self.scrubbing else self.position
+        painter.fillRect(x(playhead), 4, 2, 51, QColor("white"))
 
     def time_at(self, event):
-        ratio = (event.position().x() - 6) / (self.width() - 12)
+        ratio = (event.position().x() - 6) / max(1, self.width() - 12)
         return round(max(0, min(1, ratio)) * self.duration)
 
     def mousePressEvent(self, event):
-        self.anchor = self.time_at(event)
-        self.seek.emit(self.anchor)
+        if event.button() == Qt.LeftButton:
+            self.scrubbing = True
+            self.target = self.time_at(event)
+            self.scrub_started.emit()
+            self.preview_target()
+            self.update()
 
     def mouseMoveEvent(self, event):
-        if event.buttons() & Qt.LeftButton:
-            t = self.time_at(event)
-            self.select.emit(min(self.anchor, t), max(self.anchor, t))
-            self.seek.emit(t)
+        ms = self.time_at(event)
+        QToolTip.showText(event.globalPosition().toPoint(), stamp(ms), self)
+        if self.scrubbing:
+            self.target = ms
+            self.update()
+            if not self.throttle.isActive():
+                self.throttle.start()
+
+    def preview_target(self):
+        if self.scrubbing and self.target != self.position:
+            self.seek.emit(self.target)
+
+    def mouseReleaseEvent(self, event):
+        if self.scrubbing and event.button() == Qt.LeftButton:
+            self.throttle.stop()
+            self.target = self.time_at(event)
+            self.preview_target()
+            self.scrubbing = False
+            self.scrub_finished.emit(self.target)
+            self.update()
+            QToolTip.hideText()
+
+    def leaveEvent(self, event):
+        QToolTip.hideText()
 
 
 class Window(QWidget):
@@ -176,6 +201,8 @@ class Window(QWidget):
         self.player.setAudioOutput(self.audio)
         self.video = QVideoWidget()
         self.player.setVideoOutput(self.video)
+        self.waiting_for_clear_frame = False
+        self.video.videoSink().videoFrameChanged.connect(self.check_scrub_frame, Qt.QueuedConnection)
         self.screen = QStackedWidget()
         welcome = QLabel("Drop an MP4 here\n\nOr choose Open MP4 to start editing",
                          alignment=Qt.AlignCenter, objectName="welcome")
@@ -232,7 +259,8 @@ class Window(QWidget):
         self.detail.hide()
         left.addWidget(self.detail)
         self.track.seek.connect(self.seek)
-        self.track.select.connect(self.select)
+        self.track.scrub_started.connect(self.begin_scrub)
+        self.track.scrub_finished.connect(self.end_scrub)
         self.pending_seek = None
         self.player.mediaStatusChanged.connect(self.media_status)
         self.player.positionChanged.connect(self.position)
@@ -253,7 +281,8 @@ class Window(QWidget):
         self.tabs.addTab("Edits")
         self.tabs.addTab("Review")
         self.tabs.currentChanged.connect(lambda: self.refresh())
-        self.add = button("+ New", self.new)
+        self.add = button("+ New edit", self.new)
+        self.add.setToolTip("Pause and start a new selection at the playhead (Ctrl+N)")
         row(right, self.tabs, self.add)
         self.items = QListWidget()
         self.items.currentRowChanged.connect(self.pick)
@@ -516,7 +545,7 @@ class Window(QWidget):
             self.clock.setText(f"{stamp(ms)}  /  {stamp(duration)}")
             if not self.preview:
                 self.track.position = ms
-                self.wave.follow(ms, scroll=not self.loop.active)
+                self.wave.follow(ms, scroll=not self.loop.active and not self.track.scrubbing)
                 self.apply_edits(ms)
                 self.track.update()
 
@@ -535,6 +564,10 @@ class Window(QWidget):
         size = image.size().scaled(self.effect_view.size(), Qt.KeepAspectRatio)
         self.effect_view.setPixmap(QPixmap.fromImage(small.scaled(size, Qt.IgnoreAspectRatio, mode)))
 
+    def check_scrub_frame(self):
+        if self.waiting_for_clear_frame and not self.changing_source:
+            self.apply_edits(self.track.position)
+
     def apply_edits(self, ms):
         if not self.project:
             return
@@ -546,7 +579,7 @@ class Window(QWidget):
             start, end = self.track.selection
             if start <= ms < end:
                 active.add("Mute")
-        muted = "Mute" in active or "Skip" in active
+        muted = self.track.scrubbing or "Mute" in active or "Skip" in active
         if muted != self.audio_muted:
             self.audio.setMuted(muted)
             self.audio_muted = muted
@@ -560,6 +593,16 @@ class Window(QWidget):
             screen = self.effect_view
         else:
             screen = self.video
+        # A paused seek can update the clock before replacing the previous frame.
+        # Keep a protected image covered until the decoder delivers a clear one.
+        if self.track.scrubbing or self.waiting_for_clear_frame:
+            self.waiting_for_clear_frame = False
+            if enabled and screen is self.video:
+                frame_ms = self.video.videoSink().videoFrame().startTime() // 1000
+                if any(e.action in VISUAL_ACTIONS and e.start <= frame_ms < e.end
+                       for e in self.project.edits):
+                    screen = self.black
+                    self.waiting_for_clear_frame = True
         self.screen.setCurrentWidget(screen)
         if effect != self.live_effect:
             self.live_effect = effect
@@ -589,7 +632,7 @@ class Window(QWidget):
         self.mode.setText(label)
 
     def toggle(self):
-        if self.project and not self.work:
+        if self.project and not self.work and not self.track.scrubbing:
             if self.loop.active:
                 self.loop.toggle_playback()
             elif self.player.isPlaying():
@@ -614,6 +657,18 @@ class Window(QWidget):
         if self.preview and self.reviewing and self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
             self.original()
 
+    def begin_scrub(self):
+        self.resume_scrub = self.player.isPlaying()
+        self.loop.stop()
+        self.player.pause()
+        self.apply_edits(self.track.position)
+
+    def end_scrub(self, ms):
+        self.wave.center(ms)
+        self.apply_edits(ms)
+        if self.resume_scrub and ms < self.project.duration:
+            self.toggle()
+
     def seek(self, ms):
         if self.loop.active:
             self.loop.pause()
@@ -636,7 +691,6 @@ class Window(QWidget):
         self.track.selection = tuple(f.time().msecsSinceStartOfDay() for f in (self.start, self.end))
         self.wave.selection = self.track.selection
         self.wave.update()
-        self.track.update()
 
     def select(self, a, b):
         self.start.setTime(QTime.fromMSecsSinceStartOfDay(a))
@@ -670,10 +724,22 @@ class Window(QWidget):
         self.status.setText("Timing saved. Suggestion still pending review.")
 
     def new(self):
-        self.items.setCurrentRow(-1)
-        pos = self.player.position()
+        self.player.pause()
+        pos = self.pending_seek if self.pending_seek is not None else self.player.position()
+        self.reset_selection(pos)
+        self.wave.center(pos)
+        tip = "Drag the gold handles" if self.project.audio else "Change Start and End"
+        self.status.setText(f"New edit at {stamp(self.track.selection[0])}. {tip} to adjust timing.")
+        self.hint.setText("New edit. Choose an action and click Add edit to save.")
+
+    def reset_selection(self, pos):
+        if self.items.currentRow() >= 0:
+            self.items.setCurrentRow(-1)
+        else:
+            self.pick(-1)
+        if pos >= self.project.duration:
+            pos = max(0, self.project.duration - 1000)
         self.select(pos, min(pos + 1000, self.project.duration))
-        self.pick(-1)
 
     @property
     def reviewing(self):
@@ -702,6 +768,8 @@ class Window(QWidget):
                 self.seek(max(0, item.start - 2000))
                 self.wave.center(item.start)
             return
+        self.hint.setText("Drag on the waveform or mark with I and O." if self.project.audio
+                          else "Mark with I and O or change Start and End.")
         self.review.setEnabled(bool(self.project.edits))
         self.review.setText("Preview selected edit" if index >= 0 else "Preview last saved edit")
         self.save.setText("Update edit" if index >= 0 else "Add edit")
@@ -742,8 +810,7 @@ class Window(QWidget):
             self.items.setCurrentRow(index)
             self.items.setFocus()
         else:
-            self.hint.setText("Drag on the timeline or mark during playback.")
-            self.new()
+            self.reset_selection(self.player.position())
 
     def toggle_mask(self, checked):
         self.preferences.setValue("maskWords", checked)

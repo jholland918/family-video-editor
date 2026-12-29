@@ -26,13 +26,15 @@
 
 **Skip** removes picture and sound together. It appears in coral. Filtered playback jumps over the scene. The exported movie is shorter. Overlapping skips merge.
 
-**To mark a scene**, click **+ New** in **Edits**, drag across the timeline, choose an action and click **Add edit**. You can also press **I** for Start and **O** for End during playback.
+**To mark a scene**, click **+ New edit** in **Edits** or press **Ctrl+N**. Playback pauses and the waveform centers on the playhead. The gold selection starts there and lasts up to one second. Drag the handles, select a range on the waveform or change **Start** and **End**. Choose an action and click **Add edit** to save. You can also press **I** for Start and **O** for End during playback.
 
 Approved language edits show the word or phrase beside the action and timestamps in **Edits**. For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. To inspect the original scene, uncheck **Apply edits**.
 
 ## Trim with the waveform
 
-The upper timeline covers the whole movie. The lower waveform shows a short section of the original audio. The white line shows playback position. Gold marks your selection.
+**Movie timeline.** The upper bar shows the whole movie and its saved edits. Hover to see a timestamp. Click to jump or drag the white playhead to preview frames silently. Playback resumes on release if it was playing. The waveform centers on the destination. Scrubbing leaves Start and End unchanged and exits Loop mode.
+
+**Audio waveform.** The lower view shows a short section of the original audio. The white line shows playback position. Gold marks your selection.
 
 1. Select an edit or a suggestion. Choose **4 seconds** for a single word or up to **60 seconds** for a longer passage.
 2. Drag either gold handle to change just that boundary. Drag elsewhere to select a new range. A click seeks without making a range.
@@ -171,7 +173,7 @@ Exports use the first video and first audio track. They exclude alternate tracks
 **Start with a short, thoroughly checked excerpt.** The Workbench tests English speech on the first audio track. You can collect visual examples too, but only language events count toward these scores.
 
 1. Turn off **Apply edits** and listen to the original. Choose a short passage with a few target words. Verify every occurrence, including anything the scanner missed.
-2. Select the full passage on the timeline. Open **Workbench** and click **Mark reviewed**. The selection supplies the start and end. Only mark time you have checked. Overlaps merge.
+2. Select the passage on the waveform or set Start and End with **I** and **O**. Open **Workbench** and click **Mark reviewed**. The selection supplies the start and end. Only mark time you have checked. Overlaps merge.
 3. Check the word list. It starts with the active profile. Add variants you want to test. **Use active word list** replaces the draft list. The saved benchmark list stays independent of your profiles.
 4. Check each imported example. Use **Add event** for missing occurrences or **Import saved edit** for older edits. Double-click a row to correct it. Use one event per occurrence with exact spoken times, without safety padding.
 5. Choose **Save as Benchmark Reference**. Under **Run and compare**, try 0 and 100 ms. The editor runs each distinct model once on the verified audio and reuses that pass for its timing variations.
@@ -180,7 +182,7 @@ Exports use the first video and first audio track. They exclude alternate tracks
 
 ## Record missed detections
 
-**When you hear a missed word**, choose **+ New** in Edits, select the exact range and click **Report missed detection**. Enter the spoken phrase, check the category, context and action, then confirm. This adds a saved edit and a project example. Undo reverses both. For visual misses choose the appropriate category.
+**When you hear a missed word**, choose **+ New edit** in Edits, select the exact range and click **Report missed detection**. Enter the spoken phrase, check the category, context and action, then confirm. This adds a saved edit and a project example. Undo reverses both. For visual misses choose the appropriate category.
 
 **Approve** saves the edit and records a Workbench example. If you changed Start or End using the fields, shortcuts or waveform, the example is a **Timing correction** with the exact times you approved. Keeping or restoring the suggested times records **Confirmed**. For unchanged speech suggestions, the example uses the timing before automatic padding. Check machine-generated labels and boundaries, especially for subtitle matches. An approval never marks a passage as thoroughly reviewed.
 
