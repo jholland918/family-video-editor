@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from filters import Filters
 from help_dialog import show_help
 import speech
-from editor import Edit, Project, render_args, skips, VISUAL_ACTIONS
+from editor import Edit, Project, render_args, skips, VISUAL_ACTIONS, EDIT_CATEGORIES
 from visual_dialog import VisualDialog
 import visual
 from waveform import Waveform
@@ -916,20 +916,27 @@ class Window(QWidget):
             item.setForeground(QColor("#c1a4ff" if proposal.visual else "#f8cf75"))
         else:
             edit = self.project.edits[index]
-            phrase = masked_phrase(edit.phrase) if masked else edit.phrase
+            phrase = edit.label or edit.phrase
+            hide = masked and edit.category == "Language"
+            if hide or (masked and not edit.label and edit.phrase):
+                phrase = masked_phrase(phrase)
             times = f"{stamp(edit.start)} \u2013 {stamp(edit.end)}"
             label = f"{edit.action}    {phrase}" if phrase else edit.action
             text = f"{label}    {times}"
             if phrase and self.items.fontMetrics().horizontalAdvance(text) > self.panel.width() - 64:
                 text = f"{label}\n{times}"
             item.setText(text)
-            item.setToolTip(text)
+            details = [edit.category, text]
+            if edit.notes and not hide:
+                details.append(edit.notes)
+            item.setToolTip("\n".join(details))
             item.setForeground(QColor(COLORS[edit.action]))
 
     def proposal_edit(self):
         proposal = self.project.pending[self.items.currentRow()]
         action = self.visual_action.currentText() if proposal.visual else "Mute"
-        return Edit(*self.track.selection, action, proposal.phrase if not proposal.visual else "")
+        return Edit(*self.track.selection, action, proposal.phrase if not proposal.visual else "",
+                    category="Nudity" if proposal.visual else "Language")
 
     def proposal_note(self, kind):
         proposal = self.project.pending[self.items.currentRow()]
@@ -985,16 +992,24 @@ class Window(QWidget):
     def commit(self):
         if self.reviewing:
             return self.decide(True)
-        edit = Edit(*self.track.selection, self.action.currentText())
         index = self.items.currentRow()
         previous = self.project.edits[index] if index >= 0 else None
         note = self.project.feedback_for(previous)
-        if note and note["kind"] != "Missed":
-            return self.persist(edit)
+        action = self.action.currentText()
+        if previous:
+            start, end = self.track.selection
+            edit = replace(previous, start=start, end=end, action=action)
+        else:
+            category = self.preferences.value("lastEditCategory", "")
+            if category not in EDIT_CATEGORIES:
+                category = "Language" if action == "Mute" else "Nudity"
+            edit = Edit(*self.track.selection, action, category=category)
         self.pause_playback()
         dialog = EditDialog(self, edit, note)
         while dialog.exec():
             if self.persist(dialog.edit, dialog.record):
+                if previous is None:
+                    self.preferences.setValue("lastEditCategory", dialog.edit.category)
                 break
         dialog.deleteLater()
 

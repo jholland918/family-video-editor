@@ -6,6 +6,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+EDIT_CATEGORIES = (
+    "Language", "Violence", "Blood & Gore", "Nudity", "Sexual Content",
+    "Suggestive Content", "Bullying", "Drugs & Alcohol", "Smoking",
+    "Frightening Content", "Crude Humor", "Offensive Gestures", "Sensitive Themes", "Other",
+)
+LEGACY_CATEGORIES = {"Gesture": "Offensive Gestures", "Other visual": "Other"}
 VISUAL_ACTIONS = ("Blackout", "Skip", "Blur", "Pixelate")
 
 
@@ -16,6 +22,9 @@ class Edit:
     action: str
     phrase: str = field(default="", compare=False)
     feedback_id: str = field(default="", compare=False)
+    category: str = field(default="", compare=False)
+    label: str = field(default="", compare=False)
+    notes: str = field(default="", compare=False)
 
     def validate(self, duration, audio):
         if (type(self.start) is not int or type(self.end) is not int
@@ -112,6 +121,17 @@ class Project:
                 project.edits.append(edit)
             if any("feedback_id" not in item or "phrase" not in item for item in data["edits"]):
                 project.recover_feedback(data["edits"])
+            for i, edit in enumerate(project.edits):
+                if not edit.category:
+                    note = project.feedback_for(edit)
+                    category = note["category"] if note else (
+                        "Language" if edit.phrase or edit.action == "Mute" else "Other")
+                    label = edit.label
+                    if (note and note["kind"] == "Missed" and category != "Language"
+                            and note["phrase"] != category):
+                        label = note["phrase"]
+                    project.edits[i] = replace(edit, label=label,
+                                               category=LEGACY_CATEGORIES.get(category, category))
             project.reviewed = set(data.get("reviewed", []))
             for item in data.get("pending", []):
                 if item.get("original_times") is not None:

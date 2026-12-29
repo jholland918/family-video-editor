@@ -12,7 +12,7 @@
 
 **Want help finding words?** Choose **Scan language**. You can listen to each suggestion before approving it.
 
-**Mask words** in the top toolbar keeps the first letter of each phrase and replaces the remaining letters with asterisks in **Edits** and **Review**. Spaces stay visible. The masked phrase replaces the Review dialogue excerpt, including in tooltips. The editor remembers this setting. Saved words, playback and export are unchanged. Scan settings and Workbench can still show full words.
+**Mask words** in the top toolbar keeps the first letter of each phrase and replaces the remaining letters with asterisks in **Edits** and **Review**. Spaces stay visible. In Review, the masked phrase replaces the dialogue excerpt, including in tooltips. In Edits, Language labels are masked and their notes are hidden. Labels for other categories stay readable. The editor remembers this setting. Saved words, playback and export are unchanged. Scan settings and Workbench can still show full words.
 
 **Returning to a project?** Open the original MP4. The editor loads saved changes and pending suggestions from the matching project file.
 
@@ -28,7 +28,17 @@
 
 **To mark a scene**, click **+ New edit** in **Edits** or press **Ctrl+N**. Playback pauses and the waveform centers on the playhead. The gold selection starts there and lasts up to one second. Drag the handles, select a range on the waveform or change **Start** and **End**. Choose an action, click **Add edit** and confirm with **Save**. **Cancel** leaves your selection in place. You can also press **I** for Start and **O** for End during playback.
 
-Approved language edits show the word or phrase beside the action and timestamps in **Edits**. For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. For a manual edit, confirm in the dialog. To inspect the original scene, uncheck **Apply edits**.
+To revise an edit, select it in **Edits**, click **Update edit**, make your changes and click **Save**. This also works for suggestions you have already approved. To inspect the original scene, uncheck **Apply edits**.
+
+## Categories, labels and notes
+
+**Category** describes why you made an edit. Pick any of the 14 categories with any action. For example, you can mute a threatening conversation or skip a fight and categorize both as **Violence**. Choose **Other** when none fits. The next new edit starts with the category you last saved on a new edit.
+
+**Label** is an optional short name, such as *Schoolyard fight*. It appears beside the action in **Edits**. Without a label, a language edit can show its detected word or phrase.
+
+**Notes** are optional details for your own reference. Hover over an edit to see its category, timestamps and notes. Labels and notes stay in the project file and never appear in the exported movie.
+
+Leave **Missed by automatic scan** unchecked for ordinary edits. Adding a category, label or notes alone does not send an example to Workbench.
 
 ## Trim with the waveform
 
@@ -189,8 +199,8 @@ Exports use the first video and first audio track. They exclude alternate tracks
 ## Record missed detections
 
 1. In **Edits**, click **+ New edit** or select an existing manual edit. Set the timing and choose an action.
-2. Click **Add edit** or **Update edit**. In the dialog, check **Missed by automatic scan**. For **Mute**, enter the missed word or phrase. **Mask words** hides your typing. For visual edits, check the category and optionally enter a label. **Skip** can be used for language or visual misses.
-3. Review the optional context, filled from the cached transcript when available. Click **Save** to save the edit and missed example together. **Undo** reverses both changes.
+2. Click **Add edit** or **Update edit**. Select a category and check **Missed by automatic scan**. For **Language**, enter the exact missed word or phrase separately from your label. For other categories, the example uses your label or the category name.
+3. Check **Scan context**, filled from the cached transcript when available. This is separate from your personal notes. Click **Save** to save the edit and missed example together. **Undo** reverses both changes.
 
 Updating a flagged edit updates its example. To keep the edit and remove its missed example, click **Update edit**, uncheck the box and click **Save**. Removing a flagged edit also removes its linked example from the project. A reference already saved in Workbench remains independent.
 
@@ -229,7 +239,7 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 
 **Review**  Use **Up / Down** in the list to select a suggestion. **Q** plays the original dialogue or toggles the original scene. **W** previews the proposal. **A** approves. **D**, **Shift+D** and **Delete** open the rejection dialog.
 
-**Enter**  Open the manual edit dialog or approve a suggestion. Press **Esc** to cancel the dialog.
+**Enter**  Open the edit dialog or approve a suggestion. Press **Esc** to cancel the dialog.
 
 **Delete**  Remove an edit or open the rejection dialog in Review.
 

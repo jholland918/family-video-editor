@@ -275,8 +275,10 @@ class Workbench(QDialog):
                                          names, 0, False)
         if ok:
             e = edits[names.index(choice)]
-            self.change_event(-1, seed=bench.event(e.start, e.end, "",
-                              category="Language" if e.action == "Mute" else "Other visual"))
+            category = e.category or ("Language" if e.action == "Mute" else "Other")
+            phrase = e.phrase if category == "Language" else e.label
+            self.change_event(-1, seed=bench.event(e.start, e.end, phrase,
+                                                   category=category, context=e.notes))
 
     def save(self):
         self.ref["words"] = [w.strip() for w in self.words.toPlainText().splitlines() if w.strip()]

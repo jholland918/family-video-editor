@@ -11,13 +11,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from editor import Project, atomic_json
+from editor import EDIT_CATEGORIES, LEGACY_CATEGORIES, Project, atomic_json
 import speech
 import speech_models as models
 
 REJECTION_REASONS = ("False alarm", "Intentional exception")
 KINDS = ("Confirmed", "Missed", "Timing correction", *REJECTION_REASONS)
-CATEGORIES = ("Language", "Nudity", "Violence", "Gesture", "Other visual")
+CATEGORIES = EDIT_CATEGORIES
 
 
 def event(start, end, phrase, kind="Confirmed", category="Language", context=""):
@@ -84,7 +84,8 @@ def validate(project, ref):
         a, b = item["start"], item["end"]
         if type(a) is not int or type(b) is not int or not 0 <= a < b <= project.duration:
             raise ValueError("Invalid reference event timing.")
-        if item["kind"] not in KINDS or item["category"] not in CATEGORIES:
+        category = LEGACY_CATEGORIES.get(item["category"], item["category"])
+        if item["kind"] not in KINDS or category not in CATEGORIES:
             raise ValueError("Unknown reference category or decision.")
         if item["category"] == "Language" and not speech.tokens(item["phrase"]):
             raise ValueError("Enter the word or phrase for each language event.")

@@ -761,6 +761,7 @@ def test_edit_word_survives_update_and_reopen(movie):
         assert "hello" in window.items.item(0).text()
         window.items.setCurrentRow(0)
         window.select(350, 850)
+        confirm_next_edit()
         window.save.click()
         window.load(movie.source)
         text = window.items.item(0).text()
@@ -1111,8 +1112,16 @@ def test_flag_existing_edit_and_update_miss(movie, monkeypatch):
         window.replace_queue([Suggestion("2000-2200:test", 1900, 2300, "test", "context")], set(), False)
         window.approve.click()
         window.items.setCurrentRow(1)
+        def approved(form):
+            assert form.check.isHidden()
+            form.label.setText("Argument")
+            form.accept()
+            return form.result()
+
+        monkeypatch.setattr(feedback.EditDialog, "exec", approved)
         window.save.click()
         assert window.project.notes[-1]["kind"] == "Confirmed"
+        assert window.project.edits[1].label == "Argument"
     finally:
         window.close()
         app.processEvents()
@@ -1201,3 +1210,91 @@ def test_add_edit_dialog_cancel_and_save(movie):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_edit_metadata_and_masking(movie, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from main import QApplication, Window, EditDialog
+    from editor import EDIT_CATEGORIES, VISUAL_ACTIONS
+    from PySide6.QtWidgets import QLineEdit
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    try:
+        window.load(movie.source)
+        window.select(400, 1500)
+        window.mask_words.click()
+
+        def add(dialog):
+            assert not dialog.category.isEditable()
+            assert len(EDIT_CATEGORIES) == 14 and EDIT_CATEGORIES[-1] == "Other"
+            dialog.category.setCurrentText("Bullying")
+            for action in (*VISUAL_ACTIONS, "Mute"):
+                dialog.action.setCurrentText(action)
+                assert dialog.category.currentText() == "Bullying"
+                assert tuple(dialog.category.itemText(i) for i in range(dialog.category.count())) == EDIT_CATEGORIES
+            assert dialog.label.echoMode() == QLineEdit.Normal
+            dialog.label.setText("Schoolyard fight")
+            dialog.notes.setText("By the lockers")
+            dialog.accept()
+            return dialog.result()
+
+        monkeypatch.setattr(EditDialog, "exec", add)
+        window.commit()
+        saved = Project.open(movie.source)
+        assert not saved.notes and len(saved.edits) == 1
+        edit = saved.edits[0]
+        assert (edit.action, edit.category, edit.label, edit.notes) == (
+            "Mute", "Bullying", "Schoolyard fight", "By the lockers")
+        item = window.items.item(0)
+        assert edit.label in item.text()
+        assert all(t in item.toolTip() for t in ("Bullying", "00:00:00.400", "00:00:01.500", edit.notes))
+        window.undo.click()
+        assert not window.project.edits
+        window.redo.click()
+        window.new()
+
+        def next_edit(dialog):
+            assert dialog.category.currentText() == "Bullying"
+            assert not dialog.label.text() and not dialog.notes.text()
+            dialog.category.setCurrentText("Other")
+            return False
+
+        monkeypatch.setattr(EditDialog, "exec", next_edit)
+        window.commit()
+        assert window.preferences.value("lastEditCategory") == "Bullying"
+        window.items.setCurrentRow(0)
+
+        def update(dialog):
+            assert dialog.label.text() == edit.label and dialog.notes.text() == edit.notes
+            dialog.action.setCurrentText("Skip")
+            dialog.category.setCurrentText("Language")
+            assert dialog.notes.echoMode() == dialog.label.echoMode() == QLineEdit.Password
+            dialog.label.setText("Name calling")
+            dialog.accept()
+            return dialog.result()
+
+        monkeypatch.setattr(EditDialog, "exec", update)
+        window.commit()
+        item = window.items.item(0)
+        assert "N*** *******" in item.text()
+        assert edit.notes not in item.toolTip() and "calling" not in item.toolTip()
+        window.mask_words.click()
+        assert "Name calling" in item.text() and edit.notes in item.toolTip()
+        assert not window.project.notes
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_legacy_category_and_visual_label(movie):
+    import json
+    from benchmark import event
+    from editor import atomic_json
+    note = event(500, 800, "Wave", "Missed", "Gesture")
+    movie.save([Edit(500, 800, "Pixelate", feedback_id=note["id"])], notes=[note])
+    data = json.loads(movie.file.read_text(encoding="utf8"))
+    for key in ("category", "label", "notes"):
+        del data["edits"][0][key]
+    atomic_json(movie.file, data)
+    edit = Project.open(movie.source).edits[0]
+    assert (edit.category, edit.label, edit.notes) == ("Offensive Gestures", "Wave", "")

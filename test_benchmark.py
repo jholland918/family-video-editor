@@ -122,7 +122,8 @@ def test_runner_and_comparison(movie, monkeypatch):
         app.processEvents()
 
 
-def test_feedback_and_undo(movie, monkeypatch):
+def test_feedback_and_undo(movie, monkeypatch, tmp_path):
+    monkeypatch.setattr("main.PREFERENCES", tmp_path / "playback.ini")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from main import QApplication, Window, EventDialog
     from workbench import Workbench
