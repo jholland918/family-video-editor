@@ -25,7 +25,7 @@ from waveform import Waveform
 from mute_loop import MuteLoop
 import captions
 import benchmark as bench
-from feedback import EventDialog, MissedDetection
+from feedback import EditDialog, EventDialog
 from workbench import Workbench
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
@@ -341,8 +341,6 @@ class Window(QWidget):
         self.visual_action.addItems(VISUAL_ACTIONS)
         self.visual_action.hide()
         right.addWidget(self.visual_action)
-        self.missed = MissedDetection(self.action, self.mask_words)
-        right.addWidget(self.missed)
         self.save = button("Add edit", self.commit, "primary")
         self.remove = button("Remove", lambda: self.persist(None))
         row(right, self.remove, self.save)
@@ -528,6 +526,7 @@ class Window(QWidget):
             QMessageBox.warning(self, "Cannot open movie", str(exc))
             return
         self.original()
+        self.pause_playback()
         self.pending_seek = None
         self.shielded = False
         self.project = project
@@ -544,9 +543,10 @@ class Window(QWidget):
         self.setWindowTitle(f"{path.name}  ·  Family Video Editor")
         self.body.setEnabled(True)
         self.screen.setCurrentWidget(self.video)
-        self.set_media_source(QUrl.fromLocalFile(str(path)))
         self.track.duration = project.duration
+        # Apply the initial mute before Qt starts loading the new audio backend.
         self.position(0)
+        self.set_media_source(QUrl.fromLocalFile(str(path)))
         for field in [self.start, self.end]:
             field.setMaximumTime(QTime.fromMSecsSinceStartOfDay(project.duration))
         self.action.setCurrentIndex(0 if project.audio else 1)
@@ -858,7 +858,6 @@ class Window(QWidget):
             self.action.setCurrentText(e.action)
             self.seek(e.start)
             self.wave.center(e.start)
-        self.missed.reset(self.project.feedback_for(e))
 
     def refresh(self, index=0):
         self.loop.stop()
@@ -878,7 +877,6 @@ class Window(QWidget):
         self.tabs.setTabEnabled(1, bool(pending))
         self.export.setEnabled(bool(self.project.edits))
         self.review_bar.setVisible(self.reviewing)
-        self.missed.hide()
         for control in (self.save, self.remove, self.review):
             control.setVisible(not self.reviewing)
         self.action.setVisible(not self.reviewing)
@@ -987,21 +985,28 @@ class Window(QWidget):
     def commit(self):
         if self.reviewing:
             return self.decide(True)
-        return self.persist(Edit(*self.track.selection, self.action.currentText()))
+        edit = Edit(*self.track.selection, self.action.currentText())
+        index = self.items.currentRow()
+        previous = self.project.edits[index] if index >= 0 else None
+        note = self.project.feedback_for(previous)
+        if note and note["kind"] != "Missed":
+            return self.persist(edit)
+        self.pause_playback()
+        dialog = EditDialog(self, edit, note)
+        while dialog.exec():
+            if self.persist(dialog.edit, dialog.record):
+                break
+        dialog.deleteLater()
 
-    def persist(self, edit):
+    def persist(self, edit, record=None):
         edits = self.project.edits.copy()
         index = self.items.currentRow()
         previous = edits.pop(index) if index >= 0 else None
         note = self.project.feedback_for(previous)
         notes = self.project.notes.copy()
         missed = note is not None and note["kind"] == "Missed"
-        recorded = edit is not None and self.missed.check.isChecked()
         try:
-            if edit:
-                edit.validate(self.project.duration, self.project.audio)
-            if recorded:
-                record = self.missed.example(self.project, edit, self.speech_model, note)
+            if record:
                 if missed:
                     notes[notes.index(note)] = record
                 else:
@@ -1017,11 +1022,12 @@ class Window(QWidget):
             self.save_change(edits, None, None, notes)
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Cannot save edit", str(exc))
-            return
+            return False
         self.refresh()
         self.last_edit = edit
-        self.status.setText("Edit and missed example saved. Review it in Workbench." if recorded
+        self.status.setText("Edit and missed example saved. Review it in Workbench." if record
                             else f"Saved  \u00b7  {self.project.file.name}")
+        return True
 
     def replay_dialogue(self):
         if self.loop.active:

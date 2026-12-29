@@ -1,10 +1,11 @@
 """Editor feedback and reference correction controls."""
-from PySide6.QtCore import Qt, QTime
+from PySide6.QtCore import QTime
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-                               QLineEdit, QMessageBox, QTimeEdit, QCheckBox, QWidget)
+                               QLineEdit, QMessageBox, QTimeEdit, QCheckBox)
 
 import benchmark as bench
 import speech
+from editor import Edit, VISUAL_ACTIONS
 
 
 def time_field(ms, duration):
@@ -28,32 +29,81 @@ def surrounding(project, start, end, preferred=speech.MODEL):
     return " ".join(w for w, a, b in words if a < end+2000 and b > start-2000)
 
 
-class MissedDetection(QWidget):
-    def __init__(self, action, mask_words):
-        super().__init__(objectName="missedDetection")
-        self.action = action
-        self.mask_words = mask_words
+class EditDialog(QDialog):
+    """Confirm a manual edit and optionally record a missed detection."""
+
+    def __init__(self, parent, edit, previous=None):
+        super().__init__(parent)
+        self.project = parent.project
+        self.model = parent.speech_model
+        self.previous = previous
+        self.setObjectName("editDialog")
+        self.setWindowTitle(parent.save.text())
+        self.setMinimumWidth(440)
+        form = QFormLayout(self)
+        self.start = time_field(edit.start, self.project.duration)
+        self.end = time_field(edit.end, self.project.duration)
+        form.addRow("Start", self.start)
+        form.addRow("End", self.end)
+        self.action = QComboBox()
+        if self.project.audio:
+            self.action.addItem("Mute")
+        self.action.addItems(VISUAL_ACTIONS)
+        self.action.setCurrentText(edit.action)
+        form.addRow("Action", self.action)
         self.check = QCheckBox("Missed by automatic scan")
         self.check.setToolTip("Save a missed example for Workbench with this edit")
-        self.check.setFocusPolicy(Qt.NoFocus)
+        form.addRow(self.check)
         self.category = QComboBox()
         self.phrase = QLineEdit()
+        self.context = QLineEdit()
+        if parent.mask_words.isChecked():
+            self.phrase.setEchoMode(QLineEdit.Password)
+            self.context.setEchoMode(QLineEdit.Password)
         self.label = QLabel()
         self.label.setBuddy(self.phrase)
-        form = QFormLayout(self)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.addRow(self.check)
         form.addRow("Category", self.category)
         form.addRow(self.label, self.phrase)
-        self.check.toggled.connect(self.show_fields)
+        form.addRow("Context or note", self.context)
         self.action.currentTextChanged.connect(self.set_categories)
         self.category.currentTextChanged.connect(self.update_label)
-        self.mask_words.toggled.connect(self.update_label)
-        self.reset(None)
+        self.set_categories(edit.action)
+        if previous:
+            self.category.setCurrentText(previous["category"])
+            if previous["category"] == "Language" or previous["phrase"] != previous["category"]:
+                self.phrase.setText(previous["phrase"])
+            self.context.setText(previous["context"])
+        self.context_range = (previous["start"], previous["end"]) if previous else None
+        self.start.editingFinished.connect(self.fill_context)
+        self.end.editingFinished.connect(self.fill_context)
+        self.check.setChecked(previous is not None)
+        self.check.toggled.connect(self.enable_feedback)
+        self.enable_feedback(self.check.isChecked())
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setObjectName("primary")
+        buttons.button(QDialogButtonBox.Save).setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
 
-    def show_fields(self, checked):
-        self.layout().setRowVisible(self.category, checked)
-        self.layout().setRowVisible(self.phrase, checked)
+    def enable_feedback(self, checked):
+        for field in (self.category, self.phrase, self.context):
+            field.setEnabled(checked)
+            self.layout().labelForField(field).setEnabled(checked)
+        self.update_label()
+        if checked:
+            self.fill_context()
+            self.phrase.setFocus()
+
+    def times(self):
+        return self.start.time().msecsSinceStartOfDay(), self.end.time().msecsSinceStartOfDay()
+
+    def fill_context(self):
+        times = self.times()
+        if self.check.isChecked() and not self.context.isModified() and times != self.context_range:
+            self.context_range = times
+            text = surrounding(self.project, *times, self.model)
+            self.context.setText(text or (self.previous["context"] if self.previous else ""))
 
     def set_categories(self, action):
         categories = bench.CATEGORIES
@@ -64,41 +114,35 @@ class MissedDetection(QWidget):
         previous = self.category.currentText()
         self.category.clear()
         self.category.addItems(categories)
-        if previous in categories:
-            self.category.setCurrentText(previous)
+        self.category.setCurrentText(previous or ("Nudity" if action == "Skip" else "Language"))
 
     def update_label(self):
         language = self.category.currentText() == "Language"
         self.label.setText("Word or phrase" if language else "Label")
-        self.phrase.setPlaceholderText("Required" if language else "Optional")
-        self.phrase.setEchoMode(QLineEdit.Password if self.mask_words.isChecked() else QLineEdit.Normal)
+        placeholder = "Required" if language else "Optional"
+        self.phrase.setPlaceholderText(placeholder if self.check.isChecked() else "")
 
-    def reset(self, note):
-        missed = note and note["kind"] == "Missed"
-        self.setVisible(note is None or bool(missed))
-        self.check.setChecked(bool(missed))
-        self.show_fields(bool(missed))
-        self.set_categories(self.action.currentText())
-        default = "Language" if self.action.currentText() == "Mute" else "Nudity"
-        self.category.setCurrentText(note["category"] if missed else default)
-        phrase = note["phrase"] if missed else ""
-        if missed and note["category"] != "Language" and phrase == note["category"]:
-            phrase = ""
-        self.phrase.setText(phrase)
-
-    def example(self, project, edit, model, previous):
-        category = self.category.currentText()
-        phrase = self.phrase.text().strip()
-        if category == "Language" and not speech.tokens(phrase):
-            self.phrase.setFocus()
-            raise ValueError("Enter the word or phrase the scan missed.")
-        context = surrounding(project, edit.start, edit.end, model)
-        record = bench.event(edit.start, edit.end, phrase or category, "Missed", category, context)
-        if previous:
-            record["id"] = previous["id"]
-            if not context:
-                record["context"] = previous["context"]
-        return record
+    def accept(self):
+        self.edit = Edit(*self.times(), self.action.currentText())
+        try:
+            self.edit.validate(self.project.duration, self.project.audio)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Check timing", str(exc))
+            return
+        self.record = None
+        if self.check.isChecked():
+            category = self.category.currentText()
+            phrase = self.phrase.text().strip()
+            if category == "Language" and not speech.tokens(phrase):
+                QMessageBox.warning(self, "Check word", "Enter the word or phrase the scan missed.")
+                self.phrase.setFocus()
+                return
+            self.fill_context()
+            self.record = bench.event(*self.times(), phrase or category, "Missed", category,
+                                      self.context.text())
+            if self.previous:
+                self.record["id"] = self.previous["id"]
+        super().accept()
 
 
 class EventDialog(QDialog):

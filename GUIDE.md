@@ -6,7 +6,7 @@
 
 1. Click **Open MP4** or drop a movie onto the editor.
 2. Press **Space** to play. Press **I** just before the word and **O** just after it. Press **Space** to pause.
-3. Choose **Mute** and click **Add edit**. The edit is saved immediately.
+3. Choose **Mute** and click **Add edit**. Check the times in the dialog and click **Save**.
 4. Press **R** to hear a short preview. Press **Esc** to return to the movie.
 5. When you're happy with the edits, choose **Export copy** and give the new MP4 a different name.
 
@@ -26,9 +26,9 @@
 
 **Skip** removes picture and sound together. It appears in coral. Filtered playback jumps over the scene. The exported movie is shorter. Overlapping skips merge.
 
-**To mark a scene**, click **+ New edit** in **Edits** or press **Ctrl+N**. Playback pauses and the waveform centers on the playhead. The gold selection starts there and lasts up to one second. Drag the handles, select a range on the waveform or change **Start** and **End**. Choose an action and click **Add edit** to save. You can also press **I** for Start and **O** for End during playback.
+**To mark a scene**, click **+ New edit** in **Edits** or press **Ctrl+N**. Playback pauses and the waveform centers on the playhead. The gold selection starts there and lasts up to one second. Drag the handles, select a range on the waveform or change **Start** and **End**. Choose an action, click **Add edit** and confirm with **Save**. **Cancel** leaves your selection in place. You can also press **I** for Start and **O** for End during playback.
 
-Approved language edits show the word or phrase beside the action and timestamps in **Edits**. For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. To inspect the original scene, uncheck **Apply edits**.
+Approved language edits show the word or phrase beside the action and timestamps in **Edits**. For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. For a manual edit, confirm in the dialog. To inspect the original scene, uncheck **Apply edits**.
 
 ## Trim with the waveform
 
@@ -189,10 +189,10 @@ Exports use the first video and first audio track. They exclude alternate tracks
 ## Record missed detections
 
 1. In **Edits**, click **+ New edit** or select an existing manual edit. Set the timing and choose an action.
-2. Check **Missed by automatic scan**. For **Mute**, enter the missed word or phrase. **Mask words** hides your typing. For visual edits, check the category and optionally enter a label. **Skip** can be used for language or visual misses.
-3. Click **Add edit** or **Update edit**. The editor saves the edit and one missed example together. It includes nearby dialogue when a cached transcript is available. **Undo** reverses both changes.
+2. Click **Add edit** or **Update edit**. In the dialog, check **Missed by automatic scan**. For **Mute**, enter the missed word or phrase. **Mask words** hides your typing. For visual edits, check the category and optionally enter a label. **Skip** can be used for language or visual misses.
+3. Review the optional context, filled from the cached transcript when available. Click **Save** to save the edit and missed example together. **Undo** reverses both changes.
 
-Updating a flagged edit updates its example. To keep the edit and remove its missed example, uncheck the box and click **Update edit**. Removing a flagged edit also removes its linked example from the project. A reference already saved in Workbench remains independent.
+Updating a flagged edit updates its example. To keep the edit and remove its missed example, click **Update edit**, uncheck the box and click **Save**. Removing a flagged edit also removes its linked example from the project. A reference already saved in Workbench remains independent.
 
 **Approve** saves the edit and records a Workbench example. If you changed Start or End using the fields, shortcuts or waveform, the example is a **Timing correction** with the exact times you approved. Keeping or restoring the suggested times records **Confirmed**. For unchanged speech suggestions, the example uses the timing before automatic padding. Check machine-generated labels and boundaries, especially for subtitle matches. An approval never marks a passage as thoroughly reviewed.
 
@@ -229,7 +229,7 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 
 **Review**  Use **Up / Down** in the list to select a suggestion. **Q** plays the original dialogue or toggles the original scene. **W** previews the proposal. **A** approves. **D**, **Shift+D** and **Delete** open the rejection dialog.
 
-**Enter**  Save an edit or approve a suggestion.
+**Enter**  Open the manual edit dialog or approve a suggestion. Press **Esc** to cancel the dialog.
 
 **Delete**  Remove an edit or open the rejection dialog in Review.
 

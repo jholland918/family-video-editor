@@ -47,6 +47,12 @@ def test_filters(movie, span):
         assert (max(array("h", audio)) < 100) == muted
 
 
+def confirm_next_edit():
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept())
+
+
 def test_window(movie, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from main import QApplication, Window, QMessageBox
@@ -58,6 +64,7 @@ def test_window(movie, monkeypatch):
     window.show()
     window.load(movie.source)
     window.select(3000, 4000)
+    confirm_next_edit()
     window.save.click()
     assert Project.open(movie.source).edits == [Edit(3000, 4000, "Mute")]
     window.seek(3500)
@@ -328,6 +335,7 @@ def test_phase_three(movie, monkeypatch):
         window.tabs.setCurrentIndex(0)
         window.select(400, 2000)
         QTest.keyClick(window, Qt.Key_S)
+        confirm_next_edit()
         QTest.keyClick(window, Qt.Key_Return)
         assert window.project.edits == [Edit(400, 2000, "Skip")]
         window.seek(0)
@@ -862,6 +870,7 @@ def test_new_edit_at_playhead(movie):
         assert window.track.selection == (5800, movie.duration)
         assert Project.open(movie.source).edits == saved
         assert not window.undo_stack
+        confirm_next_edit()
         window.save.click()
         assert Project.open(movie.source).edits == [*saved, Edit(5800, movie.duration, "Mute")]
     finally:
@@ -1048,40 +1057,53 @@ def test_flag_existing_edit_and_update_miss(movie, monkeypatch):
     window = Window()
     window.show()
     window.activateWindow()
-    form = window.missed
+    def submit(form):
+        assert form.windowTitle() == "Update edit"
+        assert not form.check.isChecked() and not form.phrase.isEnabled()
+        form.check.click()
+        assert form.phrase.isEnabled() and form.category.currentText() == "Language"
+        form.accept()
+        assert not form.result() and warnings and not window.project.notes and not window.undo_stack
+        assert form.phrase.echoMode() == QLineEdit.Password
+        QTest.keyClicks(form.phrase, "some missed words")
+        assert window.track.selection == (500, 800) and window.action.currentText() == "Mute"
+        form.accept()
+        return form.result()
+
+    monkeypatch.setattr(feedback.EditDialog, "exec", submit)
     try:
         window.load(movie.source)
         QTest.qWait(100)
         window.items.setCurrentRow(0)
-        assert form.isVisible() and form.phrase.isHidden()
-        form.check.click()
-        assert form.phrase.isVisible() and form.category.currentText() == "Language"
-        window.save.click()
-        assert warnings and not window.project.notes and not window.undo_stack
         window.mask_words.click()
-        assert form.phrase.echoMode() == QLineEdit.Password
-        form.phrase.setFocus()
-        QTest.keyClicks(form.phrase, "some missed words")
-        assert window.track.selection == (500, 800) and window.action.currentText() == "Mute"
         window.save.click()
         saved = Project.open(movie.source)
         assert len(saved.edits) == len(saved.notes) == 1
         note = saved.feedback_for(saved.edits[0])
         assert note["kind"] == "Missed" and note["context"] == "before test"
         assert note["phrase"] == saved.edits[0].phrase == "some missed words"
-        assert not form.check.isChecked() and form.phrase.isHidden()
         window.load(movie.source)
         window.items.setCurrentRow(0)
-        assert form.check.isChecked() and form.phrase.text() == note["phrase"]
+        def update(form):
+            assert form.check.isChecked() and form.phrase.text() == note["phrase"]
+            form.phrase.setText("updated")
+            form.accept()
+            return form.result()
+
+        monkeypatch.setattr(feedback.EditDialog, "exec", update)
         window.select(400, 900)
-        form.phrase.setText("updated")
         window.save.click()
         saved = Project.open(movie.source)
         assert len(saved.edits) == len(saved.notes) == 1
         assert saved.notes[0]["id"] == note["id"]
         assert saved.notes[0]["start"] == 400 and saved.notes[0]["phrase"] == "updated"
         window.items.setCurrentRow(0)
-        form.check.click()
+        def unflag(form):
+            form.check.click()
+            form.accept()
+            return form.result()
+
+        monkeypatch.setattr(feedback.EditDialog, "exec", unflag)
         window.save.click()
         assert not window.project.notes and len(window.project.edits) == 1
         window.undo.click()
@@ -1089,13 +1111,14 @@ def test_flag_existing_edit_and_update_miss(movie, monkeypatch):
         window.replace_queue([Suggestion("2000-2200:test", 1900, 2300, "test", "context")], set(), False)
         window.approve.click()
         window.items.setCurrentRow(1)
-        assert form.isHidden() and not form.check.isChecked()
+        window.save.click()
+        assert window.project.notes[-1]["kind"] == "Confirmed"
     finally:
         window.close()
         app.processEvents()
 
 
-def test_visual_missed_edit_and_legacy_link(movie):
+def test_visual_missed_edit_and_legacy_link(movie, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from main import QApplication, Window
     from editor import atomic_json
@@ -1106,9 +1129,14 @@ def test_visual_missed_edit_and_legacy_link(movie):
         window.load(movie.source)
         window.select(2000, 2400)
         window.action.setCurrentText("Blur")
-        window.missed.check.click()
-        assert window.missed.category.currentText() == "Nudity"
-        window.missed.category.setCurrentText("Violence")
+        def submit(form):
+            form.check.click()
+            assert form.category.currentText() == "Nudity"
+            form.category.setCurrentText("Violence")
+            form.accept()
+            return form.result()
+
+        monkeypatch.setattr("main.EditDialog.exec", submit)
         window.save.click()
         data = json.loads(movie.file.read_text(encoding="utf8"))
         assert data["notes"][0]["category"] == data["notes"][0]["phrase"] == "Violence"
@@ -1116,13 +1144,60 @@ def test_visual_missed_edit_and_legacy_link(movie):
         atomic_json(movie.file, data)
         window.load(movie.source)
         window.items.setCurrentRow(0)
-        assert window.missed.check.isChecked()
-        assert window.missed.category.currentText() == "Violence"
+        def reopen(form):
+            assert form.check.isChecked()
+            assert form.category.currentText() == "Violence"
+            form.accept()
+            return form.result()
+
+        monkeypatch.setattr("main.EditDialog.exec", reopen)
         window.save.click()
         assert len(window.project.notes) == 1
         window.items.setCurrentRow(0)
         window.remove.click()
         assert not window.project.edits and not window.project.notes
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_add_edit_dialog_cancel_and_save(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt, QTime, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QDialogButtonBox
+    from main import QApplication, Window, EditDialog
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    window.show()
+    opened = []
+
+    def respond():
+        dialog = app.activeModalWidget()
+        if not isinstance(dialog, EditDialog):
+            dialog.reject()
+            return
+        opened.append((dialog.times(), dialog.action.currentText(), dialog.phrase.isEnabled()))
+        dialog.start.setTime(QTime.fromMSecsSinceStartOfDay(300))
+        if len(opened) == 1:
+            dialog.check.click()
+            dialog.phrase.setText("cancelled")
+            QTest.keyClick(dialog, Qt.Key_Escape)
+        else:
+            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save).click()
+
+    try:
+        window.load(movie.source)
+        window.select(500, 900)
+        QTimer.singleShot(0, respond)
+        window.save.click()
+        assert not movie.file.exists() and not window.undo_stack
+        assert window.track.selection == (500, 900)
+        QTimer.singleShot(0, respond)
+        window.save.click()
+        assert opened == [((500, 900), "Mute", False)] * 2
+        saved = Project.open(movie.source)
+        assert saved.edits == [Edit(300, 900, "Mute")] and not saved.notes
     finally:
         window.close()
         app.processEvents()

@@ -144,8 +144,13 @@ def test_feedback_and_undo(movie, monkeypatch):
     try:
         window.select(100, 500)
         assert window.review_bar.isHidden()
-        window.missed.check.click()
-        window.missed.phrase.setText("test")
+        def add(form):
+            form.check.click()
+            form.phrase.setText("test")
+            form.accept()
+            return form.result()
+
+        monkeypatch.setattr("main.EditDialog.exec", add)
         window.save.click()
         assert window.project.notes[0]["kind"] == "Missed"
         assert window.project.edits == [Edit(100, 500, "Mute")]
@@ -154,10 +159,10 @@ def test_feedback_and_undo(movie, monkeypatch):
         window.redo.click()
         window.replace_queue([Suggestion("1500-1800:test", 1400, 1900, "test", "context"),
                               Suggestion("2200-2300:test", 2100, 2400, "test", "context")], set(), False)
-        assert window.missed.isHidden() and not window.review_bar.isHidden()
+        assert window.save.isHidden() and not window.review_bar.isHidden()
         window.reject.click()
         window.approve.click()
-        assert window.review_bar.isHidden() and not window.missed.isHidden()
+        assert window.review_bar.isHidden() and not window.save.isHidden()
         notes = Project.open(movie.source).notes
         assert [e["kind"] for e in notes] == ["Missed", "False alarm", "Confirmed"]
         assert notes[-1]["start"] == 2200
