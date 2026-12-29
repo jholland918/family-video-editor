@@ -10,7 +10,7 @@ from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QFileDialog, QMessageBox,
-    QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem, QTimeEdit,
+    QHBoxLayout, QVBoxLayout, QGridLayout, QListWidget, QListWidgetItem, QTimeEdit,
     QStackedWidget, QFrame, QProgressBar, QComboBox, QCheckBox, QTabBar, QSizePolicy,
 )
 
@@ -41,6 +41,21 @@ def button(title, handler, style=""):
     b.clicked.connect(lambda: handler())
     b.setFocusPolicy(Qt.NoFocus)
     return b
+
+
+def review_button(key, title, handler, style=""):
+    control = button(title, handler, style)
+    control.setProperty("reviewKey", True)
+    shortcut = QShortcut(QKeySequence(key), control)
+    shortcut.setAutoRepeat(False)
+    shortcut.activated.connect(control.click)
+    cap = QLabel(key, control, objectName="keycap", alignment=Qt.AlignCenter)
+    cap.setAttribute(Qt.WA_TransparentForMouseEvents)
+    cap.setFixedSize(22, 22)
+    layout = QHBoxLayout(control)
+    layout.setContentsMargins(9, 0, 0, 0)
+    layout.addWidget(cap, 0, Qt.AlignLeft)
+    return control
 
 
 def row(parent, *widgets):
@@ -156,7 +171,7 @@ class Window(QWidget):
         self.black = QWidget()
         self.black.setStyleSheet("background: black;")
         self.screen.addWidget(self.black)
-        self.shield = QLabel("Visual suggestion hidden\n\nPreview the edit or choose Show original scene.",
+        self.shield = QLabel("Visual suggestion hidden\n\nPreview the edit or press Q to show the original scene.",
                              alignment=Qt.AlignCenter, objectName="welcome")
         self.screen.addWidget(self.shield)
         self.effect_view = QLabel(alignment=Qt.AlignCenter)
@@ -217,7 +232,9 @@ class Window(QWidget):
         right = QVBoxLayout(self.panel)
         right.setContentsMargins(16, 16, 16, 16)
         right.setSpacing(12)
+        self.panel.setFocusPolicy(Qt.ClickFocus)
         self.tabs = QTabBar()
+        self.tabs.setFocusPolicy(Qt.StrongFocus)
         self.tabs.addTab("Edits")
         self.tabs.addTab("Review")
         self.tabs.currentChanged.connect(lambda: self.refresh())
@@ -226,15 +243,44 @@ class Window(QWidget):
         self.items = QListWidget()
         self.items.currentRowChanged.connect(self.pick)
         right.addWidget(self.items, 1)
+        self.review_bar = QWidget(objectName="reviewBar")
+        grid = QGridLayout(self.review_bar)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(6)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        self.replay = review_button("Q", "Original", self.replay_dialogue)
+        self.proposed = review_button("W", "Proposed", self.preview_edit)
+        self.proposed.setToolTip("Preview the proposed edit with saved edits (W or R)")
+        self.approve = review_button("A", "Approve", self.commit, "primary")
+        self.reject = review_button("D", "Reject", self.record_feedback)
+        self.reject.setToolTip("Choose a reason or reject without feedback (D)")
+        reason_key = QShortcut(QKeySequence("Shift+D"), self.reject)
+        reason_key.setAutoRepeat(False)
+        reason_key.activated.connect(self.reject.click)
+        grid.addWidget(self.replay, 0, 0)
+        grid.addWidget(self.proposed, 0, 1)
+        grid.addWidget(self.approve, 1, 0)
+        grid.addWidget(self.reject, 1, 1)
+        right.addWidget(self.review_bar)
+        self.review_bar.hide()
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.hint.setTextFormat(Qt.PlainText)
         right.addWidget(self.hint)
         self.start, self.end = QTimeEdit(), QTimeEdit()
-        for field, label in [(self.start, "Mark in    I"), (self.end, "Mark out  O")]:
+        times = QGridLayout()
+        times.setVerticalSpacing(4)
+        self.initial_times = None
+        for column, (field, label, key) in enumerate([(self.start, "Start", "I"), (self.end, "End", "O")]):
             field.setDisplayFormat(FORMAT)
+            field.setAccessibleName(label)
+            field.setToolTip(f"Press {key} to set the {label.lower()} to the playhead")
             field.timeChanged.connect(self.highlight)
-            row(right, button(label, lambda f=field: self.mark(f)), field)
+            field.editingFinished.connect(self.finish_timing)
+            times.addWidget(QLabel(f"{label}  ({key})"), 0, column)
+            times.addWidget(field, 1, column)
+        right.addLayout(times)
         self.action = QComboBox()
         self.action.addItems(list(COLORS))
         right.addWidget(self.action)
@@ -243,13 +289,10 @@ class Window(QWidget):
         self.visual_action.hide()
         right.addWidget(self.visual_action)
         self.save = button("Add edit", self.commit, "primary")
-        self.remove = button("Remove", self.delete)
+        self.remove = button("Remove", lambda: self.persist(None))
         row(right, self.remove, self.save)
         self.feedback = button("Report missed detection", self.record_feedback)
         right.addWidget(self.feedback)
-        self.replay = button("Play without proposal", self.replay_dialogue)
-        self.replay.hide()
-        right.addWidget(self.replay)
         self.review = button("Preview saved edit", self.preview_edit)
         right.addWidget(self.review)
 
@@ -280,7 +323,9 @@ class Window(QWidget):
         shortcuts = {
             "Ctrl+Z": self.undo.click, "Ctrl+Y": self.redo.click,
             "Ctrl+Shift+Z": self.redo.click, "F": self.filtered.click,
-            "R": self.review.click, "Return": self.save.click, "Delete": self.remove.click,
+            "R": lambda: (self.proposed if self.reviewing else self.review).click(),
+            "Return": lambda: (self.approve if self.reviewing else self.save).click(),
+            "Delete": lambda: (self.reject if self.reviewing else self.remove).click(),
             "M": lambda: self.action.setCurrentText("Mute"),
             "B": lambda: self.action.setCurrentText("Blackout"),
             "S": lambda: self.action.setCurrentText("Skip"),
@@ -288,12 +333,26 @@ class Window(QWidget):
         }
         for key, callback in shortcuts.items():
             shortcut = QShortcut(QKeySequence(key), self)
+            if key in ("Return", "Delete"):
+                shortcut.setAutoRepeat(False)
             shortcut.activated.connect(lambda fn=callback, k=key: self.run_shortcut(k, fn))
 
     def open_help(self, topic=None):
         if self.player.isPlaying():
             self.player.pause()
         show_help(self, topic)
+
+    def keyPressEvent(self, event):
+        # The list and editable fields handle arrows themselves when focused.
+        if (self.review_bar.isVisible() and self.review_bar.isEnabled()
+                and not event.modifiers() and event.key() in (Qt.Key_Up, Qt.Key_Down)):
+            step = 1 if event.key() == Qt.Key_Down else -1
+            index = self.items.currentRow() + step
+            if 0 <= index < self.items.count():
+                self.items.setCurrentRow(index)
+            self.items.setFocus()
+            return
+        super().keyPressEvent(event)
 
     def run_shortcut(self, key, callback):
         if self.project and not self.preview and not self.work:
@@ -513,6 +572,13 @@ class Window(QWidget):
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self.pending_seek is not None:
             ms, self.pending_seek = self.pending_seek, None
             self.player.setPosition(ms)
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia and self.preview and self.reviewing:
+            # Switch sources after Qt finishes processing the end of the clip.
+            QTimer.singleShot(0, self, self.finish_review_preview)
+
+    def finish_review_preview(self):
+        if self.preview and self.reviewing and self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
+            self.original()
 
     def seek(self, ms):
         if self.player.mediaStatus() == QMediaPlayer.MediaStatus.LoadingMedia:
@@ -535,6 +601,32 @@ class Window(QWidget):
     def select(self, a, b):
         self.start.setTime(QTime.fromMSecsSinceStartOfDay(a))
         self.end.setTime(QTime.fromMSecsSinceStartOfDay(b))
+        self.initial_times = self.track.selection
+
+    def finish_timing(self):
+        index = self.items.currentRow()
+        times = self.track.selection
+        if (not self.reviewing or index < 0 or index >= len(self.project.pending)
+                or self.initial_times == times):
+            return
+        proposal = self.project.pending[index]
+        if times == (proposal.start, proposal.end):
+            self.initial_times = times
+            return
+        start, end = times
+        if start >= end:
+            self.status.setText("Timing not saved. Set End later than Start.")
+            return
+        pending = self.project.pending.copy()
+        pending[index] = proposal.with_timing(start, end)
+        try:
+            self.save_change(self.project.edits, pending)
+        except (OSError, ValueError) as exc:
+            self.status.setText(f"Could not save timing: {exc}")
+            return
+        self.initial_times = times
+        self.items.item(index).setText(f"{stamp(start)}    {proposal.phrase}")
+        self.status.setText("Timing saved. Suggestion still pending review.")
 
     def new(self):
         self.items.setCurrentRow(-1)
@@ -549,9 +641,7 @@ class Window(QWidget):
     def pick(self, index):
         self.remove.setEnabled(index >= 0)
         if self.reviewing:
-            self.review.setEnabled(index >= 0)
-            self.review.setText("Preview proposed mute")
-            self.save.setText("Approve")
+            self.review_bar.setEnabled(index >= 0)
             if index >= 0:
                 item = self.project.pending[index]
                 self.player.pause()
@@ -560,10 +650,9 @@ class Window(QWidget):
                 self.visual_action.setVisible(item.visual)
                 if item.visual:
                     self.visual_action.setCurrentText(item.action)
-                    self.review.setText("Preview proposed edit")
-                self.replay.setText("Show original scene" if item.visual else "Play without proposal")
-                self.replay.setToolTip("Toggle the original picture for this proposal" if item.visual
-                                       else "Play from two seconds before the proposed mute")
+                self.replay.setText("Show original" if item.visual else "Original")
+                self.replay.setToolTip("Show or hide the original scene (Q)" if item.visual
+                                       else "Play without the proposal from two seconds before it (Q)")
                 self.hint.setText(("Visual  /  " if item.visual else "Pending mute  /  ") + item.context)
                 self.select(item.start, item.end)
                 self.seek(max(0, item.start - 2000))
@@ -595,9 +684,9 @@ class Window(QWidget):
         self.tabs.setTabText(1, f"Review ({len(pending)})")
         self.tabs.setTabEnabled(1, bool(pending))
         self.export.setEnabled(bool(self.project.edits))
-        self.remove.setText("Reject" if self.reviewing else "Remove")
-        self.feedback.setText("Reject with reason..." if self.reviewing else "Report missed detection")
-        self.replay.setVisible(self.reviewing)
+        self.review_bar.setVisible(self.reviewing)
+        for control in (self.save, self.remove, self.feedback, self.review):
+            control.setVisible(not self.reviewing)
         self.action.setVisible(not self.reviewing)
         self.add.setVisible(not self.reviewing)
         if self.reviewing:
@@ -607,6 +696,7 @@ class Window(QWidget):
                 item.setForeground(QColor("#c1a4ff" if proposal.visual else "#f8cf75"))
                 self.items.addItem(item)
             self.items.setCurrentRow(index)
+            self.items.setFocus()
         else:
             self.hint.setText("Drag on the timeline or mark during playback.")
             for e in self.project.edits:
@@ -623,8 +713,11 @@ class Window(QWidget):
     def proposal_note(self, kind):
         proposal = self.project.pending[self.items.currentRow()]
         a, b = self.track.selection
-        # Suggest raw speech times instead of baking automatic padding into the reference.
-        if not proposal.visual and (a, b) == (proposal.start, proposal.end):
+        changed = proposal.timing_changed((a, b))
+        if kind == "Confirmed" and changed:
+            kind = "Timing correction"
+        # Only unchanged speech suggestions should have automatic padding stripped.
+        if not proposal.visual and not changed:
             raw = proposal.key.partition(":")[0].split("-")
             if len(raw) == 2 and all(part.isdigit() for part in raw) and int(raw[0]) < int(raw[1]):
                 a, b = map(int, raw)
@@ -678,17 +771,15 @@ class Window(QWidget):
             self.refresh(index)
         else:
             self.tabs.setCurrentIndex(0)
-        self.status.setText(f"{'Approved' if approve else 'Rejected'}  /  {len(remaining)} left to review")
+        decision = "Rejected"
+        if approve:
+            decision = "Approved with timing correction" if note["kind"] == "Timing correction" else "Approved"
+        self.status.setText(f"{decision}  /  {len(remaining)} left to review")
 
     def commit(self):
         if self.reviewing:
             return self.decide(True)
         return self.persist(Edit(*self.track.selection, self.action.currentText()))
-
-    def delete(self):
-        if self.reviewing:
-            return self.decide(False)
-        self.persist(None)
 
     def persist(self, edit):
         edits = self.project.edits.copy()
@@ -710,7 +801,7 @@ class Window(QWidget):
         if self.project.pending[self.items.currentRow()].visual:
             self.player.pause()
             self.shielded = not self.shielded
-            self.replay.setText("Show original scene" if self.shielded else "Hide original scene")
+            self.replay.setText("Show original" if self.shielded else "Hide original")
             self.apply_edits(self.track.position)
             if self.shielded:
                 return
@@ -1043,6 +1134,8 @@ class Window(QWidget):
             self.visual_button.setEnabled(True)
             self.back.hide()
             self.filtered.show()
+            if self.reviewing:
+                self.items.setFocus()
             self.position(self.resume_at)
             self.status.setText(self.project.source.name)
 

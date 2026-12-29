@@ -1,7 +1,7 @@
 import json
 import os
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -43,6 +43,21 @@ class Suggestion:
     phrase: str
     context: str
     action: str = "Mute"
+    timing_adjusted: bool = False
+    original_times: tuple[int, int] | None = None
+
+    def with_timing(self, start, end):
+        if self.timing_adjusted and self.original_times is None:
+            return replace(self, start=start, end=end)
+        original = self.original_times or (self.start, self.end)
+        return replace(self, start=start, end=end, original_times=original,
+                       timing_adjusted=(start, end) != original)
+
+    def timing_changed(self, times):
+        if self.original_times is not None:
+            return times != self.original_times
+        # Older saved suggestions only recorded whether timing was adjusted.
+        return self.timing_adjusted or times != (self.start, self.end)
 
     @property
     def visual(self):
@@ -95,6 +110,8 @@ class Project:
             project.notes = data.get("notes", [])
             project.reviewed = set(data.get("reviewed", []))
             for item in data.get("pending", []):
+                if item.get("original_times") is not None:
+                    item["original_times"] = tuple(item["original_times"])
                 suggestion = Suggestion(**item)
                 Edit(suggestion.start, suggestion.end, suggestion.action).validate(duration, project.audio)
                 project.pending.append(suggestion)

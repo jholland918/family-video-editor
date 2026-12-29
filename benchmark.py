@@ -15,7 +15,8 @@ from editor import Project, atomic_json
 import speech
 import speech_models as models
 
-KINDS = ("Confirmed", "Missed", "Timing correction", "False alarm", "Intentional exception")
+REJECTION_REASONS = ("False alarm", "Intentional exception")
+KINDS = ("Confirmed", "Missed", "Timing correction", *REJECTION_REASONS)
 CATEGORIES = ("Language", "Nudity", "Violence", "Gesture", "Other visual")
 
 

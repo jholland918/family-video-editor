@@ -48,10 +48,14 @@ class EventDialog(QDialog):
         self.category.setCurrentText(item["category"])
         form.addRow("Category", self.category)
         self.kind = QComboBox()
-        self.kind.addItems(bench.KINDS[2:] if rejecting else bench.KINDS)
-        self.kind.setCurrentText(item["kind"])
-        if not report:
-            form.addRow("Decision", self.kind)
+        if rejecting:
+            self.kind.addItems(["No reason", *bench.REJECTION_REASONS])
+            form.insertRow(0, "Decision", self.kind)
+        else:
+            self.kind.addItems(bench.KINDS)
+            self.kind.setCurrentText(item["kind"])
+            if not report:
+                form.addRow("Decision", self.kind)
         self.phrase = QLineEdit(item["phrase"])
         self.phrase.setPlaceholderText("One occurrence per event")
         self.context = QLineEdit(item["context"])
@@ -63,8 +67,8 @@ class EventDialog(QDialog):
             self.actions(self.category.currentText())
             form.addRow("Edit to save", self.action)
         note = QLabel("This adds a saved edit and a missed example to this project." if report else
-                      "This rejects the suggestion without creating an edit. For a timing correction, "
-                      "enter the correct word boundaries above." if rejecting else
+                      "No reason dismisses the suggestion without recording feedback. "
+                      "Choosing a reason saves a Workbench example. Neither creates an edit." if rejecting else
                       "Use the exact spoken interval, without extra padding. Only language events "
                       "in reviewed intervals count toward speech results.")
         note.setWordWrap(True)
@@ -73,12 +77,25 @@ class EventDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
+        if rejecting:
+            buttons.button(QDialogButtonBox.Ok).setText("Reject")
+            self.kind.currentIndexChanged.connect(self.show_reason_fields)
+            self.show_reason_fields()
+            self.kind.setFocus()
+
+    def show_reason_fields(self):
+        for field in (self.start, self.end, self.category, self.phrase, self.context):
+            self.layout().setRowVisible(field, self.kind.currentIndex() != 0)
+        self.resize(self.width(), self.sizeHint().height())
 
     def actions(self, category):
         self.action.clear()
         self.action.addItems(["Mute", "Skip"] if category == "Language" else VISUAL_ACTIONS)
 
     def accept(self):
+        if self.rejecting and self.kind.currentIndex() == 0:
+            self.record = None
+            return super().accept()
         start = self.start.time().msecsSinceStartOfDay()
         end = self.end.time().msecsSinceStartOfDay()
         phrase = self.phrase.text().strip()

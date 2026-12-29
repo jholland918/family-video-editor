@@ -22,7 +22,7 @@ The [offline guide](GUIDE.md) covers features available today. The remaining pha
 Establish a repeatable baseline for the current scanners and build reference data during normal editing.
 
 - [x] Add **Report missed detection** to the editor. Use the selected range, let the user classify the miss and create an edit, then record the example with its timing and context.
-- [x] Let users optionally record why they rejected a suggestion. Distinguish false alarms from intentional exceptions and timing corrections.
+- [x] Let users optionally record why they rejected a suggestion. Distinguish false alarms from intentional exceptions. Record timing corrections on approval.
 - [x] Add **Save as Benchmark Reference**. Save confirmed events, manually identified misses, categories, corrected boundaries and thoroughly reviewed intervals in a separate local `*.reference.json` file. Keep private reference data and results out of Git.
 - [x] Build a Python command-line benchmark runner that can repeat the same scan against a reference without changing the editing project.
 - [x] Add a separate workbench view to compare runs side by side, jump to disagreements, preview them and record corrections.

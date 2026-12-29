@@ -146,6 +146,11 @@ def test_phrase_matching():
                         {matches[-1].key}) == []
 
 
+def accept_no_reason(dialog):
+    dialog.accept()
+    return dialog.result()
+
+
 def test_review_and_rescan(movie, monkeypatch):
     import speech
     import filters
@@ -171,13 +176,14 @@ def test_review_and_rescan(movie, monkeypatch):
         assert window.project.edits == [manual]
         assert "test" in window.hint.text()
         window.select(950, 1820)
-        window.save.click()
+        window.approve.click()
         saved = Project.open(movie.source)
         assert saved.edits == [manual, Edit(950, 1820, "Mute")]
         assert len(saved.pending) == 1
         window.load(movie.source)
         window.tabs.setCurrentIndex(1)
-        window.remove.click()
+        monkeypatch.setattr("main.EventDialog.exec", accept_no_reason)
+        window.reject.click()
         assert not Project.open(movie.source).pending
         window.start_scan(dict(words=["second", "hello"], padding=50))
         assert [s.phrase for s in window.project.pending] == ["hello"]
@@ -290,9 +296,18 @@ def test_phase_three(movie, monkeypatch):
         QTest.mouseMove(window.wave, QPoint(window.wave.x(750), 10))
         QTest.mouseRelease(window.wave, Qt.LeftButton, pos=handle)
         assert abs(window.track.selection[0] - 750) < 12
+        corrected = window.track.selection
+        window.approve.click()
+        assert window.project.edits == [Edit(*corrected, "Mute")]
+        note = window.project.notes[-1]
+        assert note["kind"] == "Timing correction"
+        assert (note["start"], note["end"]) == corrected
+        window.undo.click()
+        assert not window.project.notes
         window.select(900, 2100)
-        window.save.click()
+        window.approve.click()
         assert window.project.edits == [Edit(900, 2100, "Mute")]
+        assert window.project.notes[-1]["kind"] == "Confirmed"
         window.undo.click()
         assert not window.project.edits and len(window.project.pending) == 2
         window.redo.click()
@@ -448,12 +463,12 @@ def test_visual_workflow(movie, monkeypatch):
         window.replay.click()
         assert window.shielded
         window.visual_action.setCurrentText("Blur")
-        window.review.click()
+        window.proposed.click()
         wait()
         assert window.preview and not window.project.edits
         window.original()
         assert window.screen.currentWidget() == window.shield
-        window.save.click()
+        window.approve.click()
         assert Project.open(source).edits == [Edit(2250, 3750, "Blur")]
         window.seek(2500)
         QTest.qWait(150)
@@ -463,11 +478,12 @@ def test_visual_workflow(movie, monkeypatch):
         window.start_scan(words, True)
         assert len(window.project.pending) == 2
         window.items.setCurrentRow(1)
-        window.remove.click()
+        monkeypatch.setattr("main.EventDialog.exec", accept_no_reason)
+        window.reject.click()
         window.start_visual(visual.DEFAULTS)
         assert len(window.project.pending) == 1
         window.start_visual(dict(visual.DEFAULTS, reset=True, action="Skip"))
-        window.save.click()
+        window.approve.click()
         assert Project.open(source).edits == [Edit(2250, 3750, "Skip")]
         assert not window.project.pending[0].visual
         window.start_visual(dict(visual.DEFAULTS, fps=4))
@@ -476,6 +492,141 @@ def test_visual_workflow(movie, monkeypatch):
         wait()
         assert window.status.text() == "Cancelled"
         assert Project.open(source) == window.project
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_review_shortcuts(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from editor import Suggestion
+    from main import QApplication, Window, EventDialog
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    window.show()
+    window.activateWindow()
+
+    def key(code, modifiers=Qt.NoModifier):
+        QTest.keyClick(window.focusWidget() or window, code, modifiers)
+        app.processEvents()
+
+    def wait_for(condition):
+        for _ in range(300):
+            QTest.qWait(25)
+            if condition():
+                return
+        pytest.fail(window.status.text())
+
+    try:
+        window.load(movie.source)
+        wait_for(lambda: window.player.duration())
+        window.replace_queue([Suggestion("500-800:first", 500, 800, "first", "one"),
+                              Suggestion("3100-3500:second", 3100, 3500, "second", "two")], set(), False)
+        wait_for(lambda: window.items.hasFocus() and window.player.duration())
+        assert window.review_bar.isVisible() and not window.save.isVisible()
+        key(Qt.Key_Down)
+        assert window.items.currentRow() == 1
+        key(Qt.Key_Up)
+        assert window.items.currentRow() == 0
+        key(Qt.Key_Q)
+        assert window.player.isPlaying()
+        key(Qt.Key_W)
+        wait_for(lambda: window.preview and window.player.duration())
+        window.player.setPosition(window.player.duration() - 100)
+        wait_for(lambda: not window.preview and window.pending_seek is None)
+        assert window.items.hasFocus() and window.items.currentRow() == 0
+        key(Qt.Key_A)
+        assert window.project.edits == [Edit(500, 800, "Mute")]
+        assert window.project.pending[0].phrase == "second"
+        from PySide6.QtCore import QTimer
+        dialogs = []
+
+        def answer(code):
+            dialog = app.activeModalWidget()
+            if isinstance(dialog, EventDialog):
+                dialogs.append(dialog.kind.currentText())
+                QTest.keyClick(dialog, code)
+                if dialog.isVisible():
+                    dialog.reject()
+
+        for code, modifier in [(Qt.Key_D, Qt.ShiftModifier), (Qt.Key_Delete, Qt.NoModifier)]:
+            QTimer.singleShot(0, lambda: answer(Qt.Key_Escape))
+            key(code, modifier)
+            window.activateWindow()
+            app.processEvents()
+            assert len(window.project.pending) == 1
+        QTimer.singleShot(0, lambda: answer(Qt.Key_Return))
+        key(Qt.Key_D)
+        window.activateWindow()
+        app.processEvents()
+        assert dialogs == ["No reason"] * 3
+        assert not window.reviewing and not window.project.pending
+        assert [note["kind"] for note in Project.open(movie.source).notes] == ["Confirmed"]
+        key(Qt.Key_A)
+        key(Qt.Key_D)
+        assert window.project.edits == [Edit(500, 800, "Mute")]
+        key(Qt.Key_Z, Qt.ControlModifier)
+        assert window.reviewing and window.project.pending[0].phrase == "second"
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_review_timing_on_blur(movie):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt, QTime
+    from PySide6.QtTest import QTest
+    from editor import Suggestion
+    from main import QApplication, Window
+    app = QApplication.instance() or QApplication([])
+    window = Window()
+    window.show()
+    window.activateWindow()
+    try:
+        window.load(movie.source)
+        first = Suggestion("500-800:first", 400, 900, "first", "one")
+        second = Suggestion("3100-3500:second", 3100, 3500, "second", "two")
+        window.replace_queue([first, second], set(), False)
+        QTest.qWait(150)
+        window.start.setFocus()
+        window.start.setTime(QTime.fromMSecsSinceStartOfDay(450))
+        assert window.project.pending[0] == first
+        position = window.items.visualItemRect(window.items.item(1)).center()
+        QTest.mouseClick(window.items.viewport(), Qt.LeftButton, pos=position)
+        saved = Project.open(movie.source)
+        assert saved.pending[0].start == 450 and saved.pending[1] == second
+        assert not saved.edits and window.items.currentRow() == 1
+        assert "00:00:00.450" in window.items.item(0).text()
+        window.undo.click()
+        assert window.project.pending == [first, second]
+        window.redo.click()
+        window.items.setCurrentRow(0)
+        assert window.proposal_note("Confirmed")["start"] == 450
+        window.start.setFocus()
+        window.start.setTime(QTime.fromMSecsSinceStartOfDay(1200))
+        window.end.setFocus()
+        assert window.project.pending[0].start == 450
+        window.end.setTime(QTime.fromMSecsSinceStartOfDay(1500))
+        window.items.setFocus()
+        assert window.project.pending[0].start == 1200
+        assert window.project.pending[0].end == 1500
+        window.approve.click()
+        saved = Project.open(movie.source)
+        assert saved.edits == [Edit(1200, 1500, "Mute")]
+        assert saved.pending == [second]
+        assert len(saved.notes) == 1
+        note = saved.notes[0]
+        assert (note["kind"], note["start"], note["end"]) == ("Timing correction", 1200, 1500)
+        window.undo.click()
+        window.load(movie.source)
+        window.tabs.setCurrentIndex(1)
+        assert window.proposal_note("Confirmed")["kind"] == "Timing correction"
+        window.select(first.start, first.end)
+        window.approve.click()
+        note = window.project.notes[-1]
+        assert (note["kind"], note["start"], note["end"]) == ("Confirmed", 500, 800)
     finally:
         window.close()
         app.processEvents()

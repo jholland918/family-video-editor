@@ -24,7 +24,7 @@
 
 **Skip** removes picture and sound together. It appears in coral. Filtered playback jumps over the scene. The exported movie is shorter. Overlapping skips merge.
 
-**To mark a scene**, click **+ New** in **Edits**, drag across the timeline, choose an action and click **Add edit**. You can also use **Mark in** and **Mark out** during playback.
+**To mark a scene**, click **+ New** in **Edits**, drag across the timeline, choose an action and click **Add edit**. You can also press **I** for Start and **O** for End during playback.
 
 For an existing edit, select it in **Edits**, change the action or times and click **Update edit**. To inspect the original scene, uncheck **Apply edits**.
 
@@ -35,7 +35,7 @@ The upper timeline covers the whole movie. The lower waveform shows a short sect
 1. Select an edit or a suggestion. Choose **4 seconds** for a single word or up to **60 seconds** for a longer passage.
 2. Drag either gold handle to change just that boundary. Drag elsewhere to select a new range. A click seeks without making a range.
 3. Use the time fields for precise adjustments. The last three digits are milliseconds. **Center** brings the waveform back to the playhead.
-4. In **Edits**, click **Update edit** before previewing the change. In **Review**, click **Preview proposed mute** before approving it.
+4. In **Edits**, click **Update edit** before previewing the change. In **Review**, click **Proposed** before approving it.
 
 **If you can hear part of a word**, move the start a little earlier or the end a little later. Listen again to check that the neighboring words still sound natural.
 
@@ -62,14 +62,14 @@ In **Scan language**, choose **small.en** (the default), **medium.en**, **large-
 - **Limit at words** stops extra silence at the adjacent recognized words. This can spare nearby dialogue but can leave no padding for closely spaced words.
 - **Favor ending** adds 50 ms before and 150 ms after the word. Try it if you hear the ends of words.
 
-Use **Preview proposed mute** to check the result. To compare models in Workbench, set the same padding and timing in both columns and change only the model. To test timing, keep the model fixed.
+Use **Proposed** to check the result. To compare models in Workbench, set the same padding and timing in both columns and change only the model. To test timing, keep the model fixed.
 
 ## Scan visuals
 
 1. Open a movie and click **Scan visuals**. Start with two frames per second, a minimum score of 60% and 500 ms extra on each side. Choose **Start scan**.
-2. In **Review**, select a purple visual suggestion. Its picture starts hidden. **Show original scene** plays from shortly before the range. Choose **Hide original scene** to cover it again. Existing saved edits still follow **Apply edits**.
-3. Choose **Blackout**, **Skip**, **Blur** or **Pixelate**. Adjust the gold boundaries or time fields. **Preview proposed edit** renders the result with surrounding footage. The footage outside the selected interval may still contain sensitive imagery.
-4. Press **Esc** to return. **Approve** saves the edit. **Reject** dismisses it. Pending scenes are outside normal filtering and export.
+2. In **Review**, select a purple visual suggestion. Its picture starts hidden. **Show original** plays from shortly before the range. Choose **Hide original** to cover it again. Existing saved edits still follow **Apply edits**.
+3. Choose **Blackout**, **Skip**, **Blur** or **Pixelate**. Adjust the gold boundaries or time fields. **Proposed** renders the result with surrounding footage. The footage outside the selected interval may still contain sensitive imagery.
+4. Press **Esc** to return. **Approve** saves the edit. **Reject** opens the decision dialog. Pending scenes are outside normal filtering and export.
 
 **What the score means.** NudeNet looks for visible breasts, buttocks, genitals and anus. The percentage is the strongest model score in the group. A lower threshold returns more candidates. This scan can miss nudity and flag harmless shots. It does not detect violence or reliably identify suggestive scenes.
 
@@ -79,12 +79,16 @@ Use **Preview proposed mute** to check the result. To compare models in Workbenc
 
 ## Review suggestions
 
-**Play without proposal** lets you hear the dialogue starting about two seconds before the match. Existing saved edits still follow the **Apply edits** setting.
+Click the buttons beneath the list or press their letter keys. Use **Up** and **Down** in the list to move between suggestions.
 
-**Preview proposed mute** renders a short clip with the proposed timing and saved edits. Press **Esc** to return. Drag the waveform handles and preview again as needed.
+Edit **Start** or **End** and press **Tab** or click away to save the timing. End must be later than Start. **Ctrl+Z** undoes a saved timing change.
 
-- **Approve** saves the selected edit and advances to the next suggestion.
-- **Reject** dismisses the suggestion and advances.
+**Q · Original** lets you hear the dialogue starting about two seconds before the match. Existing saved edits still follow the **Apply edits** setting.
+
+**W · Proposed** renders a short clip with the proposed timing and saved edits. When it ends, you return to the same suggestion. Press **Esc** to return early. Drag the waveform handles and preview again as needed.
+
+- **A · Approve** saves the selected edit and advances to the next suggestion.
+- **D · Reject** opens the decision dialog. Press **Enter** to reject with **No reason**, or choose a reason first. **Esc** cancels.
 - **Undo** reverses a decision. Reopen the original MP4 and select **Review** to resume later.
 
 **Scanning language again** replaces pending language suggestions and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
@@ -124,7 +128,7 @@ In **Scan language**, open the **Subtitles** tab and choose an embedded text tra
 
 ## Save, undo and reopen
 
-Adding, updating, removing, approving or rejecting saves immediately. Changes in time fields are drafts until you save or approve them.
+Adding, updating, removing, approving or rejecting saves immediately. In Review, changing **Start** or **End** and leaving the field saves the timing on the pending suggestion. It still needs approval. In Edits, use **Add edit** or **Update edit** to save changes.
 
 **Undo** and **Redo** cover up to 100 changes in the open movie, including review decisions and scan results. Restoring a change saves it immediately. Opening a movie resets this history. Exports, filter profiles and transcripts are outside the undo history.
 
@@ -165,9 +169,9 @@ Exports use the first video and first audio track. They exclude alternate tracks
 
 **When you hear a missed word**, choose **+ New** in Edits, select the exact range and click **Report missed detection**. Enter the spoken phrase, check the category, context and action, then confirm. This adds a saved edit and a project example. Undo reverses both. For visual misses choose the appropriate category.
 
-**Approving** a suggestion also records a candidate example. For an unchanged speech suggestion, the candidate uses the timing before automatic padding. Check machine-generated labels and boundaries, especially for subtitle matches. An approval never marks a passage as thoroughly reviewed.
+**Approve** saves the edit and records a Workbench example. If you changed Start or End using the fields, shortcuts or waveform, the example is a **Timing correction** with the exact times you approved. Keeping or restoring the suggested times records **Confirmed**. For unchanged speech suggestions, the example uses the timing before automatic padding. Check machine-generated labels and boundaries, especially for subtitle matches. An approval never marks a passage as thoroughly reviewed.
 
-**Reject** still dismisses a suggestion in one click. **Reject with reason** saves an example without applying an edit. Choose **False alarm** for an incorrect detection, **Intentional exception** for something you deliberately allow or **Timing correction** for a real target whose times need adjusting. Set the corrected boundaries. To save the actual edit too, adjust and approve instead.
+**Reject** opens a decision dialog. The default, **No reason**, dismisses the suggestion without saving feedback. Choose **False alarm** for an incorrect detection or **Intentional exception** for something you deliberately allow. These choices reveal the details to save as a Workbench example. Confirm with **Reject** to advance without creating an edit, or **Cancel** to keep the suggestion.
 
 The Workbench imports new examples as drafts. Check them before saving a reference. The reference is independent of later changes or undo in the editor. Update it separately if you change your mind.
 
@@ -196,9 +200,11 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 
 **M**  Choose mute. **B** chooses blackout. **S** chooses skip.
 
+**Review**  Use **Up / Down** in the list to select a suggestion. **Q** plays the original dialogue or toggles the original scene. **W** previews the proposal. **A** approves. **D**, **Shift+D** and **Delete** open the rejection dialog.
+
 **Enter**  Save an edit or approve a suggestion.
 
-**Delete**  Remove an edit or reject a suggestion.
+**Delete**  Remove an edit or open the rejection dialog in Review.
 
 **R**  Preview a saved edit or proposal.
 
