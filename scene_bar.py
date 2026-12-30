@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
 
 import scenes
+from thumbnails import ThumbnailBrowser
 
 
 class SceneBar(QWidget):
@@ -26,13 +27,15 @@ class SceneBar(QWidget):
         self.time = QLabel(objectName="accent")
         self.jump = QPushButton("Go back to scene")
         self.jump.clicked.connect(lambda: self.show_scene(self.index, returning=True))
+        self.thumbnails = QPushButton("Thumbnails")
+        self.thumbnails.clicked.connect(self.browse)
         self.status = QComboBox()
         self.status.setAccessibleName("Scene status")
         self.status.addItems(scenes.STATES)
         self.status.activated.connect(self.mark)
         close = QPushButton("Close")
         close.clicked.connect(self.finish)
-        for widget in (self.previous, self.selector, self.next, self.time, self.jump, self.status, close):
+        for widget in (self.previous, self.selector, self.next, self.time, self.jump, self.thumbnails, self.status, close):
             widget.setFocusPolicy(Qt.NoFocus)
             layout.addWidget(widget, int(widget is self.selector))
         self.hide()
@@ -56,6 +59,9 @@ class SceneBar(QWidget):
         self.previous.setEnabled(index > 0)
         self.next.setEnabled(index + 1 < len(self.entries))
         self.jump.setEnabled(entry.start is not None)
+        self.thumbnails.setEnabled(entry.start is not None)
+        self.thumbnails.setToolTip("Show original frames without edits" if entry.start is not None
+                                   else "Add a start time to browse thumbnails")
         self.time.setText(scenes.stamp(entry.start) or "Untimed")
         if entry.end is not None:
             self.time.setText(self.time.text() + " – " + scenes.stamp(entry.end))
@@ -86,6 +92,16 @@ class SceneBar(QWidget):
             editor.wave.center((start + end) // 2)
         editor.status.setText("Scene ready. Press Space to play or drag on the waveform to make an edit."
                               if editor.project.audio else "Scene ready. Press Space to play.")
+
+    def browse(self):
+        editor = self.editor
+        editor.loop.stop()
+        editor.pause_playback()
+        dialog = ThumbnailBrowser(editor, self.entries[self.index])
+        if dialog.exec() and dialog.target is not None:
+            editor.seek(dialog.target)
+            editor.wave.center(dialog.target)
+        dialog.deleteLater()
 
     def mark(self, index):
         updated = self.entries.copy()

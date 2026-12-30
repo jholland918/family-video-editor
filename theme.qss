@@ -44,3 +44,11 @@ QTextBrowser#guide { font-size: 11pt; padding: 12px 18px; border: none; backgrou
 }
 #sceneChecklist QTableWidget QComboBox { padding: 4px 10px; }
 #sceneChecklist QTableWidget QLineEdit { padding: 3px; }
+#thumbnailBrowser QToolButton {
+    background: #19212e; border: 1px solid #354256; border-radius: 7px;
+    color: #e5ecf6; font: 10pt Consolas;
+}
+#thumbnailBrowser QToolButton:hover, #thumbnailBrowser QToolButton:focus {
+    background: #243044; border: 1px solid #61ddc2; color: #61ddc2;
+}
+#thumbnailBrowser QToolButton:disabled { color: #aebcd0; border-color: #19212e; }

@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Phase 8 is in progress.** Find dialogue, the checklist and scene navigation are available now. Next up is the thumbnail browser in 8D. Further Scan Themes evaluation is on hold.
+**Phase 8 is complete.** Scene Finder includes dialogue search, a checklist, scene navigation and an optional thumbnail browser. Further Scan Themes evaluation is on hold.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -14,6 +14,7 @@ Keep everyday editing simple, local and free to run. Put experiments in an optio
 | 4. Visual scanning | Local NudeNet detection, adjustable sampling and sensitivity, hidden visual suggestions, blur and pixelation |
 | 5. Detection Workbench | Reference events, verified speech intervals, local CLI, comparative playback and saved results |
 | 6. Improved language detection | Four Whisper models, independent caches, subtitle alignment, word families and timing comparisons |
+| 8. Scene Finder | Searchable dialogue, a local scene checklist, playback navigation and on-demand thumbnails |
 
 The [offline guide](GUIDE.md) covers features available today. Unchecked items are planned work. Revisit their order as benchmark results come in.
 
@@ -123,7 +124,7 @@ Use the [trial command](README.md#optional-scan-themes) to check familiar excerp
 
 **Check.** Choose defaults based on how reliably they surface known concerns and how much time the family spends reviewing them.
 
-## Phase 8. Scene Finder
+## Phase 8. Scene Finder (complete)
 
 Help a parent locate scenes they already know they want to check. Keep searches local and leave edits and review decisions alone.
 
@@ -147,7 +148,9 @@ Help a parent locate scenes they already know they want to check. Keep searches 
 
 ### 8D. Thumbnail browser
 
-- [ ] Generate optional, initially hidden thumbnails for the search window using FFmpeg. Choose a sampling interval and click a frame to seek.
+- [x] Generate optional, initially hidden thumbnails for the search window using FFmpeg. Choose a sampling interval and click a frame to seek.
+
+**Check.** Change the interval and page while frames load. Click a frame and verify that the player pauses at the displayed time without changing the draft or scene status. Press Esc to cancel without seeking.
 
 ## Phase 9. Advanced language scanning
 

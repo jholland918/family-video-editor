@@ -70,6 +70,15 @@ Open a movie and click **Scene checklist** beside **Find dialogue**. Use it to k
 - Switching scenes opens **Edits** with a fresh selection. Save any draft before switching. Drag on the waveform and use **Add edit** as usual. Navigation leaves saved edits and Review decisions alone.
 - Choose **Found**, **Dismissed** or **Still looking**. Changes in the navigation bar save immediately. Changes in the checklist dialog save with the checklist. All scenes remain available, including dismissed ones. Existing checked items open as Found.
 
+**Browse original frames**
+
+Choose **Thumbnails** on the navigation bar for a timed scene. The grid stays hidden until you open it. It shows the original video, including any material covered by a blackout, blur, pixelation or skip. Press **Esc** or **Close** to hide it without seeking.
+
+- **Sample every** controls the spacing between frames. Start with 10 or 15 seconds for a broad search. Switch to 1 or 5 seconds for a brief moment. A 30-second option is also available. The editor remembers your interval.
+- Use **Previous**, **Next** or the page number to browse up to 12 frames at a time. Each page loads locally in memory. No thumbnail files are saved.
+- Click a frame to close the grid, pause at the displayed timestamp and center the waveform. The main player keeps your existing **Apply edits** setting. Your draft selection and scene status stay unchanged.
+- If **Thumbnails** is disabled for an untimed scene, add a Start time in **Scene checklist** and choose **Save and go to scene**.
+
 **Examples**
 
 - Pirate town at 38:25
