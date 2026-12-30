@@ -32,4 +32,5 @@ QListWidget#topics::item:selected { color: #61ddc2; background: #233944; }
 QTextBrowser#guide { font-size: 11pt; padding: 12px 18px; border: none; background: #19212e; border-radius: 12px; }
 #editDialog QLabel:disabled { color: #75849a; }
 #editDialog QComboBox:disabled, #editDialog QLineEdit:disabled { background: #141c28; color: #75849a; border-color: #273344; }
-#editDialog QCheckBox::indicator:unchecked, #themeDialog QCheckBox::indicator:unchecked { background: #243044; border: 1px solid #75849a; border-radius: 3px; }
+#editDialog QCheckBox::indicator:unchecked, #themeDialog QCheckBox::indicator:unchecked,
+#dialogueSearch QCheckBox::indicator:unchecked { background: #243044; border: 1px solid #75849a; border-radius: 3px; }

@@ -53,6 +53,18 @@ Leave **Missed by automatic scan** unchecked for ordinary edits. Adding a catego
 
 **If you can hear part of a word**, move the start a little earlier or the end a little later. Listen again to check that the neighboring words still sound natural.
 
+## Find dialogue
+
+Open a movie and press **Ctrl+F** or click **Find dialogue**. Playback pauses. Choose a cached Whisper transcript, the last subtitles scanned for this movie or **Open SRT**. Run **Scan language** once if you need a transcript. Searching works offline without Ollama.
+
+- Leave the field blank to browse near the playhead. Type a word or part of a sentence to see every matching passage. Search ignores capitalization, punctuation and apostrophes. Brackets mark the matching words.
+- Turn on **Similar words** to allow one similar spelling per phrase. Approximate matches have an ≈ symbol.
+- Click a line or use **Up**, **Down** and **Enter** to jump. Press **Space** back in the editor to play. Press **Ctrl+F** again to return to the same query near the playhead. **Esc** closes search without jumping.
+- Whisper results seek to the first matched word. Subtitle results seek to the start of the cue. **Last scanned subtitles** includes timing adjustments from Scan language. Files opened directly use their own timestamps.
+- **Mask words** hides your search input and masks phrases in the active language filter. Other dialogue remains visible.
+
+Search leaves selections, edits and review decisions unchanged. Existing playback filters and visual shields still apply.
+
 ## Scan language
 
 1. Open a movie with audio. Choose **Scan language** and check the word list. Use one word, phrase or family per line. Choose **Speech model** above the tabs.
@@ -242,6 +254,8 @@ Select a row and use **Play original**, **Play A** or **Play B** for a short aud
 **Correct reference** opens an event for editing. Check false alarms before adding a missing reference target. Save and rerun to score a correction. Historical results keep their original reference. **Jump to editor** closes the Workbench and selects the interval without creating an edit.
 
 ## Keyboard shortcuts
+
+**Ctrl+F**  Find dialogue in the open movie.
 
 **F1**  Open help. Use **Ctrl+F** inside help to search.
 

@@ -28,6 +28,7 @@ import benchmark as bench
 from feedback import EditDialog, EventDialog
 from workbench import Workbench
 from theme_dialog import ThemeDialog
+from transcript_search import TranscriptSearch
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
 FORMAT = "HH:mm:ss.zzz"
@@ -372,7 +373,10 @@ class Window(QWidget):
         self.help_button = button("Help  F1", self.open_help)
         self.benchmark = button("Workbench", self.open_workbench)
         self.benchmark.setToolTip("Create a benchmark reference or compare speech scans")
-        row(root, self.status, self.progress, self.cancel, self.benchmark,
+        self.find_dialogue = button("Find dialogue", self.open_search)
+        self.find_dialogue.setToolTip("Search the transcript or subtitles (Ctrl+F)")
+        QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.find_dialogue.click)
+        row(root, self.status, self.progress, self.cancel, self.find_dialogue, self.benchmark,
             button("Shortcuts", lambda: self.open_help("Keyboard shortcuts")), self.help_button)
         QShortcut(QKeySequence("F1"), self).activated.connect(self.open_help)
         self.process = QProcess(self)
@@ -410,6 +414,17 @@ class Window(QWidget):
             if key in ("Return", "Delete"):
                 shortcut.setAutoRepeat(False)
             shortcut.activated.connect(lambda fn=callback, k=key: self.run_shortcut(k, fn))
+
+    def open_search(self):
+        self.loop.stop()
+        self.pause_playback()
+        dialog = TranscriptSearch(self)
+        accepted = dialog.exec()
+        self.search_state = (dialog.tracks.currentData(), dialog.query.text(), dialog.fuzzy.isChecked())
+        if accepted and dialog.target is not None:
+            self.seek(dialog.target)
+            self.wave.center(dialog.target)
+        dialog.deleteLater()
 
     def open_help(self, topic=None):
         self.loop.stop()
@@ -545,6 +560,8 @@ class Window(QWidget):
         self.pending_seek = None
         self.shielded = False
         self.project = project
+        self.search_state = (None, "", False)
+        self.search_cues = []
         self.speech_model = speech.MODEL
         self.cuts = skips(project.edits, 0, project.duration)
         self.undo_stack.clear()
@@ -567,6 +584,7 @@ class Window(QWidget):
         self.action.setCurrentIndex(0 if project.audio else 1)
         self.scan.setEnabled(project.audio)
         self.benchmark.setEnabled(True)
+        self.find_dialogue.setEnabled(True)
         self.visual_button.setEnabled(True)
         self.theme_button.setEnabled(True)
         self.tabs.setCurrentIndex(0)
@@ -1161,6 +1179,7 @@ class Window(QWidget):
         self.cancel.setVisible(active)
         self.open_button.setEnabled(not active)
         self.benchmark.setEnabled(bool(not active and self.project))
+        self.find_dialogue.setEnabled(bool(not active and self.project))
         self.scan.setEnabled(bool(not active and self.project and self.project.audio))
         self.visual_button.setEnabled(bool(not active and self.project))
         self.theme_button.setEnabled(bool(not active and self.project))
@@ -1341,6 +1360,7 @@ class Window(QWidget):
             pending = captions.supplement(pending, self.cues, self.settings, project, reviewed, words, shift)
             if shift:
                 source += f" / subtitles {shift:+d} ms"
+            self.search_cues = [(text, start + shift, end + shift) for text, start, end in self.cues]
         self.replace_queue(pending, reviewed, False)
         counts = f"{len(words)} words" if words else ""
         if self.cues:
@@ -1425,6 +1445,7 @@ class Window(QWidget):
                 self.visual_button.setEnabled(False)
                 self.theme_button.setEnabled(False)
                 self.benchmark.setEnabled(False)
+                self.find_dialogue.setEnabled(False)
                 self.filtered.hide()
                 self.apply_edits(0)
                 self.status.setText("Preview with current draft and other saved edits" if self.rendering_draft
@@ -1454,6 +1475,7 @@ class Window(QWidget):
             self.export.setEnabled(bool(self.project.edits))
             self.scan.setEnabled(self.project.audio)
             self.benchmark.setEnabled(True)
+            self.find_dialogue.setEnabled(True)
             self.visual_button.setEnabled(True)
             self.theme_button.setEnabled(True)
             self.back.hide()

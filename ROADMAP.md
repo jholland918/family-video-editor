@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Phase 7 is in progress.** Scan Themes is available for local trials. The next step is to check findings against familiar scenes and measure review time.
+**Phase 8 is in progress.** Find dialogue is available now. Next up is the scene checklist in 8B. Further Scan Themes evaluation is on hold.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -28,7 +28,7 @@ Establish a repeatable baseline for the current scanners and build reference dat
 - [x] Add a separate workbench view to compare runs side by side, jump to disagreements, preview them and record corrections.
 - [x] Save run settings, model versions, hardware, processing time, review time and results so changes can be compared over time.
 
-**First milestone delivered.** The CPU baseline runs `small.en` on verified speech excerpts and scores multiple padding values against the same recognition pass. Compare results and listen to the original, A or B without changing movie edits. Visual examples can be recorded now. Visual scoring is planned for Phase 9.
+**First milestone delivered.** The CPU baseline runs `small.en` on verified speech excerpts and scores multiple padding values against the same recognition pass. Compare results and listen to the original, A or B without changing movie edits. Visual examples can be recorded now. Visual scoring is planned for Phase 10.
 
 ### How to judge improvements
 
@@ -70,7 +70,7 @@ All four CPU models found four target words with zero false alarms on a 12.6-sec
 
 Keep small.en and fixed padding as defaults. This short clip is a workflow check. Evaluate real movie excerpts and listen for leakage before changing defaults or adding WhisperX. The latter remains conditional because the simpler strategies achieved full interval coverage in this test.
 
-## Phase 7. Scan Themes (in progress)
+## Phase 7. Scan Themes (evaluation paused)
 
 Build a personal parents' guide that helps you decide what to watch, preview, discuss or edit. Keep findings separate from the Review queue. Only an explicit decision to save an edit changes the movie project.
 
@@ -123,7 +123,29 @@ Use the [trial command](README.md#optional-scan-themes) to check familiar excerp
 
 **Check.** Choose defaults based on how reliably they surface known concerns and how much time the family spends reviewing them.
 
-## Phase 8. Advanced language scanning
+## Phase 8. Scene Finder
+
+Help a parent locate scenes they already know they want to check. Keep searches local and leave edits and review decisions alone.
+
+### 8A. Find dialogue
+
+- [x] Search cached Whisper transcripts and timed subtitles with **Ctrl+F**. Show repeated occurrences in context, offer similar spellings and jump to the selected result.
+
+**Check.** Find the second occurrence of a phrase, jump to it and reopen search without losing the query or changing the project.
+
+### 8B. Scene checklist
+
+- [ ] Paste descriptions with optional approximate timestamps or ranges. Preserve untimed items and let the user correct parsed times and labels. Save progress with the movie.
+
+### 8C. Scene navigation
+
+- [ ] Jump to each search window, fit the waveform to it and use existing playback, scrubbing and editing tools. Track Found, Dismissed and Still looking independently of saved edits.
+
+### 8D. Thumbnail browser
+
+- [ ] Generate optional, initially hidden thumbnails for the search window using FFmpeg. Choose a sampling interval and click a frame to seek.
+
+## Phase 9. Advanced language scanning
 
 Offer a simple choice between shorter scans and more thorough coverage.
 
@@ -133,7 +155,7 @@ Offer a simple choice between shorter scans and more thorough coverage.
 
 **Check.** Compare all three modes on the same references. Show any reduction in misses alongside extra processing time, false alarms and review time.
 
-## Phase 9. Improved visual detection
+## Phase 10. Improved visual detection
 
 Make visual boundaries easier to review and measure coverage beyond nudity.
 
@@ -144,7 +166,7 @@ Make visual boundaries easier to review and measure coverage beyond nudity.
 
 **Check.** Compare each change against the existing NudeNet workflow by category. Measure how often a user has to correct the proposed scene boundaries.
 
-## Phase 10. Experimental intelligence
+## Phase 11. Experimental intelligence
 
 Investigate persistent misses that simpler methods have not resolved.
 
