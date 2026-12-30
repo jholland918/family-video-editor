@@ -46,7 +46,7 @@ Leave **Missed by automatic scan** unchecked for ordinary edits. Adding a catego
 
 **Audio waveform.** The lower view shows a short section of the original audio. The white line shows playback position. Gold marks your selection.
 
-1. Select an edit or a suggestion. Choose **4 seconds** for a single word or up to **60 seconds** for a longer passage.
+1. Select an edit or a suggestion. Under **Audio detail**, choose **4 seconds** for a single word or up to **5 mins** for a longer scene.
 2. Drag either gold handle to change just that boundary. Drag elsewhere to select a new range. A click seeks without making a range.
 3. Use the time fields for precise adjustments. The last three digits are milliseconds. **Center** brings the waveform back to the playhead.
 4. In **Edits**, press **L** to loop the draft before saving. In **Review**, click **Proposed** before approving it.
@@ -77,6 +77,21 @@ In **Scan language**, choose **small.en** (the default), **medium.en**, **large-
 - **Favor ending** adds 50 ms before and 150 ms after the word. Try it if you hear the ends of words.
 
 Use **Proposed** to check the result. To compare models in Workbench, set the same padding and timing in both columns and change only the model. To test timing, keep the model fixed.
+
+## Scan themes
+
+Build a local parents’ guide from dialogue. This is optional. Normal editing and the other scans work without Ollama.
+
+1. Install Ollama for Windows and start it. In PowerShell run `ollama pull qwen3:4b` once. Allow several GB for the model. Click **Refresh** in Scan themes after adding models.
+2. Open the MP4. Run **Scan language** once to create a timed transcript, or choose **Open SRT** inside **Scan themes**. Check that the subtitles match your copy of the movie.
+3. Choose **Family preferences**. Select **Off**, **Strong only**, **Standard** or **Sensitive** for each topic. Keep **Custom** enabled to add a concern like “Flag dialogue that reveals the secret about Santa.” Save, choose the dialogue source and local model, then click **Scan**.
+4. Start with the overview. Select a category to see its scenes. Severity describes intensity. Recurrence counts visible findings. Central means the model thinks the topic matters to the plot. **Reveal details** shows explanations and cited dialogue. **Mask words** hides all free-form report text even when details are enabled.
+5. **Preview scene** plays the original image and audio with two seconds of context on each side. Saved filters and text masking do not protect this preview. **Reviewed** marks a scene as checked. **Dismiss** hides it. Use **Show dismissed** and **Restore** to bring it back.
+6. **Create edit** opens Add edit. Check the range and action before saving. The explanation fills Notes only when visible. Saving adds an edit. Cancel leaves the project alone. Findings never enter Review automatically.
+
+Each movie keeps one local `Movie.themes.json` report including unmasked dialogue and review decisions. You can read it with Ollama closed. Scan checks the dialogue, model and settings before reusing it. Changed inputs or **Rescan** replace that report and its decisions on success. Canceling a scan keeps the last completed report. Preferences live in `themes.local.json`.
+
+The report covers the supplied text only. Check the dialogue times for partial subtitles. Gaps, transcription errors, silent events, tone and sarcasm can mislead the model. An excluded finding had an invalid response or citation. Even valid citations can be misinterpreted. Preview important scenes yourself.
 
 ## Scan visuals
 
@@ -109,11 +124,12 @@ Edit **Start** or **End** and press **Tab** or click away to save the timing. En
 
 ## Loop an edit
 
-In **Edits**, select a saved edit or start a new one. Click **Loop** beside **Audio detail** or press **L** to repeat the selection with about two seconds of context on each side. This works for Mute, Blackout, Skip, Blur and Pixelate. In **Review**, Loop is available for language suggestions.
+In **Edits**, select a saved edit or start a new one. Click **Loop** beside **Audio detail** or press **L** to repeat the selection with the chosen amount of context on each side. This works for Mute, Blackout, Skip, Blur and Pixelate. In **Review**, Loop is available for language suggestions.
 
 - Drag a gold waveform handle to pause. Release it to replay the revised timing. Changing the action or leaving a changed **Start** or **End** field also restarts playback.
 - **Q** plays without the selected edit. Other saved edits follow **Apply edits**. **W** plays the draft with the other saved edits. When you shorten a mute, the old boundaries no longer silence the parts you trimmed away.
 - **Gap** sets the pause between plays from 0 to 5 seconds in 0.1-second steps. The editor remembers your choice. The default is 0.5 seconds.
+- **Context** sets how much plays on each side of the edit, from 0 to 30 seconds in 0.1-second steps. The editor remembers your choice. The default is 2 seconds before and 2 seconds after. Use a value above zero to preview a skip.
 - **Space** pauses or resumes. **L** or **Esc** exits. Selecting another item or opening the save dialog stops the loop.
 
 **R** exits the loop and renders a one-time preview of the draft with the export filters. This is useful for checking precise timing and visual effects. Visual suggestions in Review always use rendered previews.

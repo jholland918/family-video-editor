@@ -25,19 +25,13 @@ class MuteLoop(QWidget):
         shortcut = QShortcut(QKeySequence("L"), self)
         shortcut.setAutoRepeat(False)
         shortcut.activated.connect(self.button.click)
-        self.gap = QDoubleSpinBox()
-        self.gap.setRange(0, 5)
-        self.gap.setDecimals(1)
-        self.gap.setSingleStep(0.1)
-        self.gap.setSuffix(" s")
-        self.gap.setAccessibleName("Gap between loops in seconds")
-        self.gap.setKeyboardTracking(False)
         self.settings = editor.preferences
-        self.gap.setValue(self.settings.value("gap", 0.5, type=float))
-        self.gap.valueChanged.connect(lambda value: self.settings.setValue("gap", value))
+        self.gap = self.seconds_field("gap", 0.5, 5, "Pause between loops")
+        self.context = self.seconds_field("loopContext", 2.0, 30, "Time before and after the edit on each side")
+        self.context.valueChanged.connect(self.change_context)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        for widget in (self.button, QLabel("Gap"), self.gap):
+        for widget in (self.button, QLabel("Gap"), self.gap, QLabel("Context"), self.context):
             layout.addWidget(widget)
         self.wait = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
         self.wait.timeout.connect(self.repeat)
@@ -45,6 +39,24 @@ class MuteLoop(QWidget):
         self.clock = QTimer(self, interval=10, timerType=Qt.PreciseTimer)
         self.clock.timeout.connect(self.tick)
         self.hide()
+
+    def seconds_field(self, key, default, maximum, description):
+        field = QDoubleSpinBox()
+        field.setRange(0, maximum)
+        field.setDecimals(1)
+        field.setSingleStep(0.1)
+        field.setSuffix(" s")
+        field.setAccessibleName(description + " in seconds")
+        field.setToolTip(description + " (seconds)")
+        field.setKeyboardTracking(False)
+        field.setValue(self.settings.value(key, default, type=float))
+        field.valueChanged.connect(lambda value: self.settings.setValue(key, value))
+        return field
+
+    def change_context(self):
+        if self.active:
+            playing = self.clock.isActive() or self.wait.isActive() or not self.ending
+            self.restart(self.proposed, play=playing)
 
     @property
     def active(self):
@@ -65,7 +77,7 @@ class MuteLoop(QWidget):
         self.clock.stop()
         self.player.pause()
 
-    def restart(self, proposed=True):
+    def restart(self, proposed=True, *, play=True):
         if not self.active:
             return
         self.pause()
@@ -75,14 +87,18 @@ class MuteLoop(QWidget):
             cuts = skips(edits, 0, duration)
             if cuts == [(0, duration)] and (proposed or self.editor.filtered.isChecked()):
                 raise ValueError("Leave part of the movie outside the skipped ranges.")
+            context = round(self.context.value() * 1000)
+            if not context and any(a <= draft.start and b >= draft.end for a, b in cuts):
+                raise ValueError("Increase Context above zero to hear or see the transition around a skip.")
         except ValueError as exc:
             self.ending = 0
             self.editor.status.setText(str(exc))
             return
         self.proposed = proposed
         self.edits, self.cuts = edits, cuts
-        self.starting, self.ending = self.editor.preview_span(draft, cuts)
-        self.repeat()
+        self.starting, self.ending = self.editor.preview_span(draft, cuts, context)
+        if play:
+            self.repeat()
 
     def repeat(self):
         self.editor.seek(self.starting)

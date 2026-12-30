@@ -713,8 +713,14 @@ def test_live_mute_loop(movie, monkeypatch):
         window.items.setFocus()
         assert window.player.isPlaying() and loop.ending == 3500
         loop.gap.setValue(0.2)
+        assert loop.context.value() == 2.0
+        loop.context.setValue(0.2)
+        assert loop.starting == window.track.selection[0] - 200
+        assert loop.ending == 1700
         another = mute_loop.MuteLoop(window)
         assert another.gap.value() == 0.2
+        assert another.context.value() == 0.2
+        loop.context.setValue(2.0)
         another.deleteLater()
         key(Qt.Key_R)
         assert not loop.active
@@ -1363,6 +1369,8 @@ def test_edits_loop_replaces_selected_edit_without_saving(movie):
         assert window.player.position() >= 4100
         key(Qt.Key_Q)
         assert not loop.cuts
+        loop.context.setValue(1.0)
+        assert not loop.proposed and (loop.starting, loop.ending) == (2600, 5100)
         window.player.setPosition(3700)
         assert window.player.position() < 4100
         key(Qt.Key_Escape)

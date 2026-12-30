@@ -11,7 +11,19 @@ After updating an existing installation, run `uv sync --locked` to install new d
 ## Using the editor
 
 Press **F1** or click **Help** for the searchable offline [user guide](GUIDE.md).
-The guide covers manual editing, language and visual scans, reviewing suggestions, shortcuts and exporting.
+The guide covers manual editing, language, visual and theme scans, reviewing suggestions, shortcuts and exporting.
+
+### Optional Scan themes
+
+Install [Ollama for Windows](https://ollama.com/download/windows), run `ollama pull qwen3:4b` and follow [Scan themes](GUIDE.md#scan-themes). The editor uses the local API at 127.0.0.1 on port 11434. No additional Python packages are needed.
+
+Run `.venv\Scripts\python themes.py trial qwen3:4b` to compare a harmless chess challenge with a threat. Append another installed model name to compare the same examples. The output includes elapsed seconds and Ollama's loaded model and VRAM sizes in bytes. These sizes do not measure total system memory use.
+
+To try up to four minutes of cached Whisper dialogue starting ten minutes into a movie, run the following command. This prints unmasked evidence to the terminal and leaves the movie report and edits alone.
+
+```powershell
+.venv\Scripts\python themes.py trial qwen3:4b --movie "E:\Movies\Movie.mp4" --start 600 --track small.en
+```
 
 ## Benchmark a reviewed excerpt
 

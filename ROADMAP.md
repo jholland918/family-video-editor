@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Next up is Phase 7A, a local trial of Scan Themes.** Test a short stretch of familiar dialogue on this computer before building the full parents' guide.
+**Phase 7 is in progress.** Scan Themes is available for local trials. The next step is to check findings against familiar scenes and measure review time.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -15,7 +15,7 @@ Keep everyday editing simple, local and free to run. Put experiments in an optio
 | 5. Detection Workbench | Reference events, verified speech intervals, local CLI, comparative playback and saved results |
 | 6. Improved language detection | Four Whisper models, independent caches, subtitle alignment, word families and timing comparisons |
 
-The [offline guide](GUIDE.md) covers features available today. The remaining phases are planned work. Revisit their order as benchmark results come in.
+The [offline guide](GUIDE.md) covers features available today. Unchecked items are planned work. Revisit their order as benchmark results come in.
 
 ## Phase 5. Detection Workbench (complete)
 
@@ -70,49 +70,53 @@ All four CPU models found four target words with zero false alarms on a 12.6-sec
 
 Keep small.en and fixed padding as defaults. This short clip is a workflow check. Evaluate real movie excerpts and listen for leakage before changing defaults or adding WhisperX. The latter remains conditional because the simpler strategies achieved full interval coverage in this test.
 
-## Phase 7. Scan Themes
+## Phase 7. Scan Themes (in progress)
 
 Build a personal parents' guide that helps you decide what to watch, preview, discuss or edit. Keep findings separate from the Review queue. Only an explicit decision to save an edit changes the movie project.
 
 ### 7A. Try local models on familiar dialogue
 
-- [ ] Connect to an optional local Ollama installation from Python. List installed models and explain how to get started if Ollama or a model is missing. Keep the rest of the editor usable without either.
+- [x] Connect to an optional local Ollama installation from Python. List installed models and explain how to get started if Ollama or a model is missing. Keep the rest of the editor usable without either.
 - [ ] Use the Workbench or a small command-line trial to compare Qwen3 4B and 8B on the same cached transcript excerpt, as hardware permits. Request structured JSON and validate it in Python.
 
 **Check.** Try a known concern and a harmless exchange that uses similar words. Inspect the evidence, elapsed time and memory use before choosing a model or investing in a full scan.
 
+**Local trial.** Ollama with Qwen3 4B reported 3.87 GB loaded. With the model loaded, the two-line trial took 7.1 seconds. The all-category test on four synthetic subtitle cues took 12 seconds including the summary. An early prompt flagged a harmless chess challenge. The revised prompt grouped the threat and response at 8?15 seconds and excluded the chess and dinner lines. The category changed from Bullying to Threats and peril when other categories were available. These are workflow checks. Full movie accuracy, runtime and the 8B comparison remain open.
+
 ### 7B. Find scenes and verify the evidence
 
-- [ ] Group timestamped Whisper words or subtitle cues into numbered segments. Analyze overlapping windows of roughly three to five minutes.
-- [ ] Require each finding to cite segment IDs from its window. Look up the actual dialogue and timestamps in Python. Reject invalid references and merge duplicate findings across windows.
-- [ ] Cache results in `Movie.themes.json`. Check the transcript, model, theme settings and prompt version before reuse. Keep private results out of Git.
+- [x] Group timestamped Whisper words or subtitle cues into numbered segments. Analyze overlapping windows of roughly three to five minutes.
+- [x] Require each finding to cite segment IDs from its window. Look up the actual dialogue and timestamps in Python. Reject invalid references and merge duplicate findings across windows.
+- [x] Cache results in `Movie.themes.json`. Check the transcript, model, theme settings and prompt version before reuse. Keep private results out of Git.
 
 **Check.** A conversation spanning two windows appears once with a playable time range. A made-up segment ID produces no finding. An unchanged repeat scan reuses the cache.
 
 ### 7C. Set family preferences
 
-- [ ] Offer theme categories with individual sensitivity settings, an off switch and custom instructions. Keep these independent of the manual edit categories.
-- [ ] Save preferences locally in `themes.local.json` and exclude it from Git. Allow specific requests such as “Flag dialogue that gives away the secret about Santa.”
-- [ ] Describe how the dialogue treats a topic, including when the meaning is unclear. Distinguish neutral mentions of beliefs, identities or relationships from hostility or explicit discussion.
+- [x] Offer theme categories with individual sensitivity settings, an off switch and custom instructions. Keep these independent of the manual edit categories.
+- [x] Save preferences locally in `themes.local.json` and exclude it from Git. Allow specific requests such as “Flag dialogue that gives away the secret about Santa.”
+- [x] Describe how the dialogue treats a topic, including when the meaning is unclear. Distinguish neutral mentions of beliefs, identities or relationships from hostility or explicit discussion.
 
 **Check.** Changing a preference updates the relevant findings without rerunning Whisper or changing saved edits.
 
 ### 7D. Review findings and preview scenes
 
-- [ ] Add **Scan themes** with progress and cancellation. Show each finding's category, severity, explanation, supporting dialogue and uncertainty. Explain that silent events, tone and sarcasm can be missed.
-- [ ] Offer **Preview scene**, **Reviewed** and **Dismiss**. Respect **Mask words** when displaying dialogue.
-- [ ] Let **Create edit** open the existing Add edit dialog with suggested timing, category, label and notes. Let the user adjust everything before saving.
+- [x] Add **Scan themes** with progress and cancellation. Show each finding's category, severity, explanation, supporting dialogue and uncertainty. Explain that silent events, tone and sarcasm can be missed.
+- [x] Offer **Preview scene**, **Reviewed** and **Dismiss**. Respect **Mask words** when displaying dialogue.
+- [x] Let **Create edit** open the existing Add edit dialog with suggested timing, category, label and notes. Let the user adjust everything before saving.
 
 **Check.** Preview and dismiss a finding, then create an edit from another. Only the saved edit appears in Edits. Canceling the dialog leaves the project unchanged.
 
 ### 7E. Summarize the movie
 
-- [ ] Use a second pass over segment summaries and verified findings to distinguish isolated incidents, recurring themes and central plot elements. Report frequency separately from severity.
-- [ ] Start with a spoiler-safe overview. Let the user reveal details and jump from each summary to the supporting scenes. Clearly flag incomplete coverage.
+- [x] Use a second pass over segment summaries and verified findings to distinguish isolated incidents, recurring themes and central plot elements. Report frequency separately from severity.
+- [x] Start with a spoiler-safe overview. Let the user reveal details and jump from each summary to the supporting scenes. Clearly flag incomplete coverage.
 
 **Check.** A parent can see whether bullying recurs without revealing the ending, then open the relevant scenes to judge the context.
 
 ### 7F. Check accuracy and performance
+
+Use the [trial command](README.md#optional-scan-themes) to check familiar excerpts without replacing a saved report. The full report records elapsed scan time. Compare incidents against manually checked dialogue, including harmless exchanges with similar wording.
 
 - [ ] Compare results on familiar movies with manually reviewed scenes. Record missed concerns, false alarms, unsupported interpretations and duplicates.
 - [ ] Compare models, window sizes and prompts using scan time, peak memory and hands-on review time alongside accuracy.

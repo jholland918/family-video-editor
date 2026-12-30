@@ -27,6 +27,7 @@ import captions
 import benchmark as bench
 from feedback import EditDialog, EventDialog
 from workbench import Workbench
+from theme_dialog import ThemeDialog
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
 FORMAT = "HH:mm:ss.zzz"
@@ -181,13 +182,15 @@ class Window(QWidget):
         self.scan = button("Scan language", self.configure_scan)
         self.scan.setToolTip("Customize words and scan English dialogue locally")
         self.visual_button = button("Scan visuals", self.configure_visual)
+        self.theme_button = button("Scan themes", self.open_themes)
+        self.theme_button.setToolTip("Build a local parents' guide from dialogue or subtitles")
         self.visual_button.setToolTip("Find possible nudity locally and review suggested scenes")
         self.export = button("Export copy", self.export_copy, "primary")
         self.logo = QLabel()
         self.logo.setPixmap(QIcon(str(Path(__file__).with_name("FamilyVideoEditor.png"))).pixmap(
             QSize(36, 36), self.devicePixelRatioF()))
         row(root, self.logo, QLabel("Family Video Editor", objectName="title"), None,
-            self.mask_words, self.open_button, self.scan, self.visual_button, self.export)
+            self.mask_words, self.open_button, self.scan, self.visual_button, self.theme_button, self.export)
         self.body = QWidget()
         root.addWidget(self.body, 1)
         split = QHBoxLayout(self.body)
@@ -254,7 +257,10 @@ class Window(QWidget):
         detail = QVBoxLayout(self.detail)
         detail.setContentsMargins(0, 0, 0, 0)
         self.zoom = QComboBox()
-        self.zoom.addItems(["4 seconds", "12 seconds", "30 seconds", "60 seconds"])
+        for seconds in (4, 12, 30, 60):
+            self.zoom.addItem(f"{seconds} seconds", seconds * 1000)
+        for minutes in (2, 3, 4, 5):
+            self.zoom.addItem(f"{minutes} mins", minutes * 60000)
         self.zoom.setCurrentIndex(1)
         self.zoom.currentIndexChanged.connect(self.zoom_wave)
         self.loop = MuteLoop(self)
@@ -427,9 +433,9 @@ class Window(QWidget):
         if self.project and not self.preview and not self.work:
             if key == "R" and not (self.proposed if self.reviewing else self.review).isEnabled():
                 return
-            if self.loop.gap.hasFocus() and key in ("Return", "Delete"):
+            if self.focusWidget() in (self.loop.gap, self.loop.context) and key in ("Return", "Delete"):
                 if key == "Return":
-                    self.loop.gap.interpretText()
+                    self.focusWidget().interpretText()
                     self.items.setFocus()
                 return
             if isinstance(self.focusWidget(), QTimeEdit):
@@ -441,7 +447,7 @@ class Window(QWidget):
             callback()
 
     def zoom_wave(self, index):
-        self.wave.span = (4000, 12000, 30000, 60000)[index]
+        self.wave.span = self.zoom.itemData(index)
         self.wave.center(self.track.selection[0] if self.items.currentRow() >= 0 else self.track.position)
 
     def open_workbench(self):
@@ -562,6 +568,7 @@ class Window(QWidget):
         self.scan.setEnabled(project.audio)
         self.benchmark.setEnabled(True)
         self.visual_button.setEnabled(True)
+        self.theme_button.setEnabled(True)
         self.tabs.setCurrentIndex(0)
         self.refresh()
         self.status.setText(f"{path.name}   /   Edits save beside the original MP4")
@@ -1036,9 +1043,9 @@ class Window(QWidget):
                 break
         dialog.deleteLater()
 
-    def persist(self, edit, record=None):
+    def persist(self, edit, record=None, *, append=False):
         edits = self.project.edits.copy()
-        index = self.items.currentRow()
+        index = -1 if append else self.items.currentRow()
         previous = edits.pop(index) if index >= 0 else None
         note = self.project.feedback_for(previous)
         notes = self.project.notes.copy()
@@ -1102,12 +1109,12 @@ class Window(QWidget):
             edits.append(draft)
         return draft, edits
 
-    def preview_span(self, edit, cuts):
+    def preview_span(self, edit, cuts, context=2000):
         start, end = edit.start, edit.end
         for a, b in cuts:
             if a < end and b > start:
                 start, end = min(start, a), max(end, b)
-        return max(0, start - 2000), min(self.project.duration, end + 2000)
+        return max(0, start - context), min(self.project.duration, end + context)
 
     def preview_edit(self):
         use_draft = self.reviewing or self.loop.active
@@ -1156,6 +1163,7 @@ class Window(QWidget):
         self.benchmark.setEnabled(bool(not active and self.project))
         self.scan.setEnabled(bool(not active and self.project and self.project.audio))
         self.visual_button.setEnabled(bool(not active and self.project))
+        self.theme_button.setEnabled(bool(not active and self.project))
         self.body.setEnabled(not active)
         self.export.setEnabled(bool(not active and self.project and self.project.edits))
 
@@ -1184,6 +1192,13 @@ class Window(QWidget):
         self.busy(True)
         self.status.setText("Exporting copy…" if target else "Rendering preview…")
         self.process.start("ffmpeg", args)
+
+    def open_themes(self):
+        self.loop.stop()
+        self.pause_playback()
+        dialog = ThemeDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def configure_visual(self):
         self.loop.stop()
@@ -1408,6 +1423,7 @@ class Window(QWidget):
                 self.fast_forward.hide()
                 self.scan.setEnabled(False)
                 self.visual_button.setEnabled(False)
+                self.theme_button.setEnabled(False)
                 self.benchmark.setEnabled(False)
                 self.filtered.hide()
                 self.apply_edits(0)
@@ -1439,6 +1455,7 @@ class Window(QWidget):
             self.scan.setEnabled(self.project.audio)
             self.benchmark.setEnabled(True)
             self.visual_button.setEnabled(True)
+            self.theme_button.setEnabled(True)
             self.back.hide()
             self.fast_forward.show()
             self.filtered.show()
