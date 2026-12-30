@@ -289,7 +289,7 @@ def run_model(project, ref, ranges, batch, name, strategies):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("movie", type=Path, help="Original MP4 with a saved .reference.json")
+    parser.add_argument("movie", type=Path, help="Original MP4 or MKV with a saved .reference.json")
     parser.add_argument("--padding", nargs="+", type=int, default=[0, 100], metavar="MS")
     parser.add_argument("--models", nargs="+", choices=list(models.REPOS), default=[speech.MODEL])
     parser.add_argument("--timing", nargs="+", choices=list(speech.TIMINGS), default=["fixed"])

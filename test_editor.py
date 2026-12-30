@@ -17,8 +17,9 @@ def local_preferences(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def movie(tmp_path):
-    source = tmp_path / "sample movie.mp4"
+def movie(tmp_path, request):
+    extension = getattr(request, "param", "mp4")
+    source = tmp_path / f"sample movie.{extension}"
     ffmpeg("-f", "lavfi", "-i", "color=white:s=320x180:d=6",
            "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
            "-c:v", "libx264", "-c:a", "aac", source)
@@ -53,16 +54,29 @@ def confirm_next_edit():
     QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept())
 
 
+@pytest.mark.parametrize("movie", ["mp4", "mkv"], indirect=True)
 def test_window(movie, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from main import QApplication, Window, QMessageBox
+    from unittest.mock import Mock
+    from PySide6.QtCore import QUrl
     from PySide6.QtTest import QTest
     app = QApplication.instance() or QApplication([])
     errors = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: errors.append(args[-1]))
     window = Window()
     window.show()
-    window.load(movie.source)
+    drag = Mock()
+    drag.mimeData.return_value.urls.return_value = [QUrl.fromLocalFile(str(movie.source))]
+    window.dragEnterEvent(drag)
+    drag.acceptProposedAction.assert_called_once()
+
+    def select_movie(parent, title, directory, patterns):
+        assert f"*{movie.source.suffix}" in patterns
+        return str(movie.source), patterns
+
+    monkeypatch.setattr("main.QFileDialog.getOpenFileName", select_movie)
+    window.choose()
     window.select(3000, 4000)
     confirm_next_edit()
     window.save.click()

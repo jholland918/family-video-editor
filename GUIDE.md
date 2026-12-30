@@ -4,7 +4,7 @@
 
 **Try a single mute first.** You can check the result without exporting the whole movie.
 
-1. Click **Open MP4** or drop a movie onto the editor.
+1. Click **Open movie** and select an MP4 or MKV file, or drop it onto the editor.
 2. Press **Space** to play. Press **I** just before the word and **O** just after it. Press **Space** to pause.
 3. Choose **Mute** and click **Add edit**. Check the times in the dialog and click **Save**.
 4. Press **R** to hear a short preview. Press **Esc** to return to the movie.
@@ -14,7 +14,7 @@
 
 **Mask words** in the top toolbar keeps the first letter of each phrase and replaces the remaining letters with asterisks in **Edits** and **Review**. Spaces stay visible. In Review, the masked phrase replaces the dialogue excerpt, including in tooltips. In Edits, Language labels are masked and their notes are hidden. Labels for other categories stay readable. The editor remembers this setting. Saved words, playback and export are unchanged. Scan settings and Workbench can still show full words.
 
-**Returning to a project?** Open the original MP4. The editor loads saved changes and pending suggestions from the matching project file.
+**Returning to a project?** Open the original movie. The editor loads saved changes and pending suggestions from the matching project file.
 
 ## Choose an edit
 
@@ -130,7 +130,7 @@ Use **Proposed** to check the result. To compare models in Workbench, set the sa
 Build a local parents’ guide from dialogue. This is optional. Normal editing and the other scans work without Ollama.
 
 1. Install Ollama for Windows and start it. In PowerShell run `ollama pull qwen3:4b` once. Allow several GB for the model. Click **Refresh** in Scan themes after adding models.
-2. Open the MP4. Run **Scan language** once to create a timed transcript, or choose **Open SRT** inside **Scan themes**. Check that the subtitles match your copy of the movie.
+2. Open the original movie. Run **Scan language** once to create a timed transcript, or choose **Open SRT** inside **Scan themes**. Check that the subtitles match your copy of the movie.
 3. Choose **Family preferences**. Select **Off**, **Strong only**, **Standard** or **Sensitive** for each topic. Keep **Custom** enabled to add a concern like “Flag dialogue that reveals the secret about Santa.” Save, choose the dialogue source and local model, then click **Scan**.
 4. Start with the overview. Select a category to see its scenes. Severity describes intensity. Recurrence counts visible findings. Central means the model thinks the topic matters to the plot. **Reveal details** shows explanations and cited dialogue. **Mask words** hides all free-form report text even when details are enabled.
 5. **Preview scene** plays the original image and audio with two seconds of context on each side. Saved filters and text masking do not protect this preview. **Reviewed** marks a scene as checked. **Dismiss** hides it. Use **Show dismissed** and **Restore** to bring it back.
@@ -165,7 +165,7 @@ Edit **Start** or **End** and press **Tab** or click away to save the timing. En
 
 - **A · Approve** saves the selected edit and advances to the next suggestion.
 - **D · Reject** opens the decision dialog. Press **Enter** to reject with **No reason**, or choose a reason first. **Esc** cancels.
-- **Undo** reverses a decision. Reopen the original MP4 and select **Review** to resume later.
+- **Undo** reverses a decision. Reopen the original movie and select **Review** to resume later.
 
 **Scanning language again** replaces pending language suggestions and keeps saved edits. To reconsider dismissed matches, check **Review previously dismissed matches again** in the scan dialog. Words already covered by saved mutes or skips are excluded.
 
@@ -228,9 +228,9 @@ Adding, updating, removing, approving or rejecting saves immediately. In Review,
 
 **Undo** and **Redo** cover up to 100 changes in the open movie, including review decisions and scan results. Restoring a change saves it immediately. Opening a movie resets this history. Exports, filter profiles and transcripts are outside the undo history.
 
-**To resume or move a project**, keep these files together with their original names. Open the MP4 to continue.
+**To resume or move a project**, keep these files together with their original names. Open the original movie to continue.
 
-- **Movie.mp4** is the original video.
+- **Movie.mp4** or **Movie.mkv** is the original video. Give each movie in a folder a unique base name because both formats use the same project filenames.
 - **Movie.scenes.json** holds your private scene checklist, original pasted lines and scene statuses.
 - **Movie.family.json** holds saved edits, review decisions and pending suggestions.
 - **Movie.transcript.json** caches small.en dialogue. Other models have their own files, such as **Movie.medium.en.transcript.json**.

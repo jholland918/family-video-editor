@@ -34,6 +34,7 @@ from scene_dialog import SceneChecklist
 from scene_bar import SceneBar
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
+MOVIE_EXTENSIONS = (".mp4", ".mkv")
 FORMAT = "HH:mm:ss.zzz"
 SPEEDS = (1, 2, 3, 5, 7, 10, 15, 20)
 COLORS = {"Mute": "#61ddc2", "Blackout": "#c1a4ff", "Skip": "#ff947a",
@@ -187,7 +188,7 @@ class Window(QWidget):
         self.mask_words.setToolTip("Show only the first letter of each phrase in Edits and Review")
         self.mask_words.setChecked(self.preferences.value("maskWords", False, type=bool))
         self.mask_words.toggled.connect(self.toggle_mask)
-        self.open_button = button("Open MP4", self.choose)
+        self.open_button = button("Open movie", self.choose)
         self.scan = button("Scan language", self.configure_scan)
         self.scan.setToolTip("Customize words and scan English dialogue locally")
         self.visual_button = button("Scan visuals", self.configure_visual)
@@ -220,7 +221,7 @@ class Window(QWidget):
         self.waiting_for_clear_frame = False
         self.video.videoSink().videoFrameChanged.connect(self.check_video_frame, Qt.QueuedConnection)
         self.screen = QStackedWidget()
-        welcome = QLabel("Drop an MP4 here\n\nOr choose Open MP4 to start editing",
+        welcome = QLabel("Drop an MP4 or MKV here\n\nOr choose Open movie to start editing",
                          alignment=Qt.AlignCenter, objectName="welcome")
         self.screen.addWidget(welcome)
         self.screen.addWidget(self.video)
@@ -558,13 +559,14 @@ class Window(QWidget):
             self.player.setActiveSubtitleTrack(-1)
 
     def choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open movie", "", "Movies (*.mp4)")
+        patterns = " ".join(f"*{ext}" for ext in MOVIE_EXTENSIONS)
+        path, _ = QFileDialog.getOpenFileName(self, "Open movie", "", f"Movies ({patterns})")
         if path:
             self.load(Path(path))
 
     def dragEnterEvent(self, event):
         urls = event.mimeData().urls()
-        if not self.work and urls and urls[0].toLocalFile().lower().endswith(".mp4"):
+        if not self.work and urls and urls[0].toLocalFile().lower().endswith(MOVIE_EXTENSIONS):
             event.acceptProposedAction()
 
     def dropEvent(self, event):
@@ -622,7 +624,7 @@ class Window(QWidget):
         self.theme_button.setEnabled(True)
         self.tabs.setCurrentIndex(0)
         self.refresh()
-        self.status.setText(f"{path.name}   /   Edits save beside the original MP4")
+        self.status.setText(f"{path.name}   /   Edits save beside the original movie")
 
     def position(self, ms):
         if self.project and not self.changing_source:

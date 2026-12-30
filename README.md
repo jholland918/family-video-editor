@@ -1,6 +1,6 @@
 # Family Video Editor
 
-A local Windows editor for finding language and possible nudity, then editing parts of an MP4.
+A local Windows editor for finding language and possible nudity, then editing MP4 or MKV videos. Edited copies are exported as MP4.
 
 Double-click **Family Video Editor.cmd**. It uses the project's virtual environment.
 A fresh setup needs uv, Python 3.13 and FFmpeg with ffprobe and libx264 on PATH.
@@ -27,7 +27,7 @@ To try up to four minutes of cached Whisper dialogue starting ten minutes into a
 
 ## Benchmark a reviewed excerpt
 
-Open the original MP4 and select **Workbench**. Check the reference events and word list, mark only thoroughly reviewed speech intervals, then choose **Save as Benchmark Reference**. Use **Run and compare** or run the same benchmark from PowerShell.
+Open the original movie and select **Workbench**. Check the reference events and word list, mark only thoroughly reviewed speech intervals, then choose **Save as Benchmark Reference**. Use **Run and compare** or run the same benchmark from PowerShell.
 
 ```powershell
 uv run python benchmark.py "E:\Movies\Movie.mp4" --padding 0 100 200
