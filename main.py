@@ -29,6 +29,8 @@ from feedback import EditDialog, EventDialog
 from workbench import Workbench
 from theme_dialog import ThemeDialog
 from transcript_search import TranscriptSearch
+import scenes
+from scene_dialog import SceneChecklist
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
 FORMAT = "HH:mm:ss.zzz"
@@ -373,10 +375,12 @@ class Window(QWidget):
         self.help_button = button("Help  F1", self.open_help)
         self.benchmark = button("Workbench", self.open_workbench)
         self.benchmark.setToolTip("Create a benchmark reference or compare speech scans")
+        self.checklist = button("Scene checklist", self.open_checklist)
+        self.checklist.setToolTip("Paste and organize scenes to check for this movie")
         self.find_dialogue = button("Find dialogue", self.open_search)
         self.find_dialogue.setToolTip("Search the transcript or subtitles (Ctrl+F)")
         QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.find_dialogue.click)
-        row(root, self.status, self.progress, self.cancel, self.find_dialogue, self.benchmark,
+        row(root, self.status, self.progress, self.cancel, self.find_dialogue, self.checklist, self.benchmark,
             button("Shortcuts", lambda: self.open_help("Keyboard shortcuts")), self.help_button)
         QShortcut(QKeySequence("F1"), self).activated.connect(self.open_help)
         self.process = QProcess(self)
@@ -414,6 +418,19 @@ class Window(QWidget):
             if key in ("Return", "Delete"):
                 shortcut.setAutoRepeat(False)
             shortcut.activated.connect(lambda fn=callback, k=key: self.run_shortcut(k, fn))
+
+    def open_checklist(self):
+        self.loop.stop()
+        self.pause_playback()
+        try:
+            entries = scenes.load(self.project)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            QMessageBox.warning(self, "Cannot open checklist", str(exc))
+            return
+        dialog = SceneChecklist(self, entries)
+        if dialog.exec():
+            self.status.setText(f"Saved {self.project.source.with_suffix('.scenes.json').name}")
+        dialog.deleteLater()
 
     def open_search(self):
         self.loop.stop()
@@ -585,6 +602,7 @@ class Window(QWidget):
         self.scan.setEnabled(project.audio)
         self.benchmark.setEnabled(True)
         self.find_dialogue.setEnabled(True)
+        self.checklist.setEnabled(True)
         self.visual_button.setEnabled(True)
         self.theme_button.setEnabled(True)
         self.tabs.setCurrentIndex(0)
@@ -1180,6 +1198,7 @@ class Window(QWidget):
         self.open_button.setEnabled(not active)
         self.benchmark.setEnabled(bool(not active and self.project))
         self.find_dialogue.setEnabled(bool(not active and self.project))
+        self.checklist.setEnabled(bool(not active and self.project))
         self.scan.setEnabled(bool(not active and self.project and self.project.audio))
         self.visual_button.setEnabled(bool(not active and self.project))
         self.theme_button.setEnabled(bool(not active and self.project))
@@ -1446,6 +1465,7 @@ class Window(QWidget):
                 self.theme_button.setEnabled(False)
                 self.benchmark.setEnabled(False)
                 self.find_dialogue.setEnabled(False)
+                self.checklist.setEnabled(False)
                 self.filtered.hide()
                 self.apply_edits(0)
                 self.status.setText("Preview with current draft and other saved edits" if self.rendering_draft
@@ -1476,6 +1496,7 @@ class Window(QWidget):
             self.scan.setEnabled(self.project.audio)
             self.benchmark.setEnabled(True)
             self.find_dialogue.setEnabled(True)
+            self.checklist.setEnabled(True)
             self.visual_button.setEnabled(True)
             self.theme_button.setEnabled(True)
             self.back.hide()

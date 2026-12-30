@@ -1,0 +1,157 @@
+"""Review and correct a pasted scene checklist before saving it."""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel, QMessageBox,
+    QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+)
+
+import scenes
+
+
+class SceneChecklist(QDialog):
+    def __init__(self, editor, entries):
+        super().__init__(editor)
+        self.project = editor.project
+        self.setWindowTitle(f"Scene checklist • {self.project.source.name}")
+        self.setObjectName("sceneChecklist")
+        self.resize(870, 620)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        layout.addWidget(QLabel("Scene checklist", objectName="title"))
+        layout.addWidget(QLabel("Paste one scene per line. Include a time or range if you know it."))
+        self.paste = QPlainTextEdit()
+        self.paste.setPlaceholderText("38:25   Pirate town\nMermaids   49–53 minutes\nSword fight")
+        self.paste.setMaximumHeight(82)
+        layout.addWidget(self.paste)
+        tools = QHBoxLayout()
+        layout.addLayout(tools)
+        self.add = QPushButton("Add to list")
+        self.add.setEnabled(False)
+        self.add.clicked.connect(self.append_text)
+        tools.addWidget(self.add)
+        self.count = QLabel(objectName="accent")
+        tools.addWidget(self.count)
+        tools.addStretch()
+        self.remove = QPushButton("Remove selected")
+        self.remove.clicked.connect(self.remove_row)
+        tools.addWidget(self.remove)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Done", "Scene", "Start", "End"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(39)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.setColumnWidth(0, 70)
+        for column in (2, 3):
+            self.table.setColumnWidth(column, 145)
+        layout.addWidget(self.table, 1)
+        self.original = QPlainTextEdit()
+        self.original.setReadOnly(True)
+        self.original.setMaximumHeight(62)
+        self.original.setPlaceholderText("Select a scene to check the original pasted line.")
+        self.original.setAccessibleName("Original pasted line")
+        layout.addWidget(self.original)
+        layout.addWidget(QLabel("Double-click to correct a label or time. Use MM:SS or H:MM:SS. Both times are optional."))
+        footer = QHBoxLayout()
+        layout.addLayout(footer)
+        footer.addWidget(QLabel("This list stays separate from edits and exports."))
+        footer.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(cancel)
+        self.save = QPushButton("Save checklist", objectName="primary")
+        self.save.clicked.connect(self.accept)
+        self.add.setToolTip("Review the parsed scenes below before saving")
+        self.paste.textChanged.connect(self.paste_changed)
+        footer.addWidget(self.save)
+        for button in (self.add, self.remove, self.save, cancel):
+            button.setAutoDefault(False)
+        self.table.currentCellChanged.connect(self.selection)
+        self.append_rows(entries)
+        self.table.itemChanged.connect(self.changed)
+        self.dirty = False
+        self.paste.setFocus()
+
+    def paste_changed(self):
+        pending = bool(self.paste.toPlainText().strip())
+        self.add.setEnabled(pending)
+        self.save.setDisabled(pending)
+
+    def append_rows(self, entries):
+        first = self.table.rowCount()
+        self.table.blockSignals(True)
+        for entry in entries:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            check = QTableWidgetItem()
+            check.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            check.setCheckState(Qt.Checked if entry.checked else Qt.Unchecked)
+            check.setData(Qt.UserRole, entry.original)
+            self.table.setItem(row, 0, check)
+            for col, text in enumerate((entry.label, scenes.stamp(entry.start), scenes.stamp(entry.end)), 1):
+                self.table.setItem(row, col, QTableWidgetItem(text))
+        self.table.blockSignals(False)
+        if entries:
+            self.table.setCurrentCell(first, 1)
+        self.selection()
+        self.changed()
+
+    def append_text(self):
+        entries = scenes.parse_list(self.paste.toPlainText())
+        if not entries:
+            QMessageBox.warning(self, "Check pasted text", "Enter at least one scene description.")
+            return
+        self.append_rows(entries)
+        self.paste.clear()
+
+    def selection(self):
+        row = self.table.currentRow()
+        self.remove.setEnabled(row >= 0)
+        self.original.setPlainText(self.table.item(row, 0).data(Qt.UserRole) if row >= 0 else "")
+
+    def changed(self):
+        self.dirty = True
+        total = self.table.rowCount()
+        done = sum(self.table.item(i, 0).checkState() == Qt.Checked for i in range(total))
+        self.count.setText(f"{done} of {total} checked")
+
+    def remove_row(self):
+        row = self.table.currentRow()
+        if row >= 0:
+            self.table.removeRow(row)
+            self.selection()
+            self.changed()
+
+    def accept(self):
+        entries = []
+        for row in range(self.table.rowCount()):
+            check = self.table.item(row, 0)
+            label = self.table.item(row, 1).text().strip()
+            try:
+                start = scenes.parse_clock(self.table.item(row, 2).text())
+                end = scenes.parse_clock(self.table.item(row, 3).text())
+                entry = scenes.Scene(label, start, end, check.data(Qt.UserRole),
+                                     check.checkState() == Qt.Checked)
+                entry.validate(self.project.duration)
+            except ValueError as exc:
+                self.table.setCurrentCell(row, 1 if not label else 2)
+                QMessageBox.warning(self, "Check scene", f"Row {row+1}. {exc}")
+                return
+            entries.append(entry)
+        try:
+            scenes.save(self.project, entries)
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot save checklist", str(exc))
+            return
+        super().accept()
+
+    def reject(self):
+        if self.dirty or self.paste.toPlainText().strip():
+            answer = QMessageBox.question(self, "Discard changes?", "Discard unsaved checklist changes?",
+                                          QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel)
+            if answer != QMessageBox.Discard:
+                return
+        super().reject()

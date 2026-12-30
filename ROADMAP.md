@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Phase 8 is in progress.** Find dialogue is available now. Next up is the scene checklist in 8B. Further Scan Themes evaluation is on hold.
+**Phase 8 is in progress.** Find dialogue and the scene checklist are available now. Next up is scene navigation in 8C. Further Scan Themes evaluation is on hold.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -135,7 +135,9 @@ Help a parent locate scenes they already know they want to check. Keep searches 
 
 ### 8B. Scene checklist
 
-- [ ] Paste descriptions with optional approximate timestamps or ranges. Preserve untimed items and let the user correct parsed times and labels. Save progress with the movie.
+- [x] Paste descriptions with optional approximate timestamps or ranges. Preserve untimed items and let the user correct parsed times and labels. Save progress with the movie.
+
+**Check.** Paste point times, ranges and untimed scenes. Correct a time, check an item and reopen the movie. The checklist restores without changing the editing project.
 
 ### 8C. Scene navigation
 

@@ -53,6 +53,24 @@ Leave **Missed by automatic scan** unchecked for ordinary edits. Adding a catego
 
 **If you can hear part of a word**, move the start a little earlier or the end a little later. Listen again to check that the neighboring words still sound natural.
 
+## Scene checklist
+
+Open a movie and click **Scene checklist** beside **Find dialogue**. Use it to keep a list of scenes to look for. It works offline without a transcript or a model.
+
+1. Paste one scene per line. Use plain lines or a bulleted or numbered list. If the text contains list markers, only the marked entries are imported so you can paste a response with an introduction.
+2. Click **Add to list** to append the entries. Select a row to see the original line below it. Check the suggested times against your own copy.
+3. Double-click a scene label, Start or End to change it. Leave both times blank for an untimed item, or enter just Start for a single timestamp. Check **Done** as you work through the list.
+4. Click **Save checklist** to keep changes. **Cancel** lets you discard changes. The checklist has no effect on edits, Review or exported video.
+
+**Examples**
+
+- Pirate town at 38:25
+- Mermaids around 49-53 minutes
+- 1:02:00 to 1:07:00 Sword fight
+- Flowers in the jungle
+
+Two-part times normally mean minutes and seconds. When a list moves from late in the first hour to a range like 1:02-1:07, the importer may infer hours and minutes. Use **1:02:00** for one hour and two minutes or **00:01:02** for one minute and two seconds to avoid ambiguity. Imported descriptions and original lines are visible as pasted.
+
 ## Find dialogue
 
 Open a movie and press **Ctrl+F** or click **Find dialogue**. Playback pauses. Choose a cached Whisper transcript, the last subtitles scanned for this movie or **Open SRT**. Run **Scan language** once if you need a transcript. Searching works offline without Ollama.
@@ -196,6 +214,7 @@ Adding, updating, removing, approving or rejecting saves immediately. In Review,
 **To resume or move a project**, keep these files together with their original names. Open the MP4 to continue.
 
 - **Movie.mp4** is the original video.
+- **Movie.scenes.json** holds your private scene checklist, original pasted lines and checkmarks.
 - **Movie.family.json** holds saved edits, review decisions and pending suggestions.
 - **Movie.transcript.json** caches small.en dialogue. Other models have their own files, such as **Movie.medium.en.transcript.json**.
 - **Movie.2fps.visual.json** stores scores at two samples per second. Other rates use separate files. The older **Movie.visual.json** remains readable.
