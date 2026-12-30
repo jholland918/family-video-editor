@@ -23,6 +23,7 @@ class Waveform(QWidget):
         self.worker.errorOccurred.connect(lambda _: self.update())
         self.project = None
         self.span = 12000
+        self.rate = 4000
         self.start = self.position = 0
         self.selection = (0, 0)
         self.samples = []
@@ -58,10 +59,12 @@ class Waveform(QWidget):
             self.timer.start()
             return
         self.request = (self.project.source, self.start, self.length)
+        # Bound the sample buffer even for checklist ranges longer than five minutes.
+        self.rate = min(4000, max(100, 1_200_000_000 // self.length))
         self.worker.start("ffmpeg", [
             "-v", "error", "-nostdin", "-ss", str(self.start / 1000),
             "-i", str(self.project.source), "-t", str(self.length / 1000),
-            "-map", "0:a:0", "-ac", "1", "-ar", "4000",
+            "-map", "0:a:0", "-ac", "1", "-ar", str(self.rate),
             "-af", "aresample=async=1:first_pts=0", "-f", "s16le", "pipe:1"])
 
     def loaded(self, code):
@@ -97,7 +100,7 @@ class Waveform(QWidget):
             painter.fillRect(max(0, a), 0, max(0, min(b, self.width()) - max(0, a)), 74,
                              QColor("#403b32"))
         if self.samples and len(self.peaks) != width:
-            step = self.length * 4 / width
+            step = self.length * self.rate / 1000 / width
             self.peaks = [max(map(abs, self.samples[int(i*step):int((i+1)*step)]), default=0)
                           for i in range(width)]
             maximum = max(500, max(self.peaks))

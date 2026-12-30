@@ -1,7 +1,7 @@
 """Review and correct a pasted scene checklist before saving it."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel, QMessageBox,
+    QAbstractItemView, QComboBox, QDialog, QHeaderView, QHBoxLayout, QLabel, QMessageBox,
     QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
@@ -12,6 +12,8 @@ class SceneChecklist(QDialog):
     def __init__(self, editor, entries):
         super().__init__(editor)
         self.project = editor.project
+        self.jump_row = None
+        self.entries = entries
         self.setWindowTitle(f"Scene checklist • {self.project.source.name}")
         self.setObjectName("sceneChecklist")
         self.resize(870, 620)
@@ -36,7 +38,7 @@ class SceneChecklist(QDialog):
         self.remove.clicked.connect(self.remove_row)
         tools.addWidget(self.remove)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Done", "Scene", "Start", "End"])
+        self.table.setHorizontalHeaderLabels(["Status", "Scene", "Start", "End"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setAlternatingRowColors(True)
@@ -44,7 +46,7 @@ class SceneChecklist(QDialog):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(39)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.table.setColumnWidth(0, 70)
+        self.table.setColumnWidth(0, 165)
         for column in (2, 3):
             self.table.setColumnWidth(column, 145)
         layout.addWidget(self.table, 1)
@@ -67,7 +69,10 @@ class SceneChecklist(QDialog):
         self.add.setToolTip("Review the parsed scenes below before saving")
         self.paste.textChanged.connect(self.paste_changed)
         footer.addWidget(self.save)
-        for button in (self.add, self.remove, self.save, cancel):
+        self.jump = QPushButton("Save and go to scene", objectName="primary")
+        self.jump.clicked.connect(self.go_to_scene)
+        footer.addWidget(self.jump)
+        for button in (self.add, self.remove, self.save, self.jump, cancel):
             button.setAutoDefault(False)
         self.table.currentCellChanged.connect(self.selection)
         self.append_rows(entries)
@@ -79,6 +84,7 @@ class SceneChecklist(QDialog):
         pending = bool(self.paste.toPlainText().strip())
         self.add.setEnabled(pending)
         self.save.setDisabled(pending)
+        self.jump.setEnabled(not pending and self.table.currentRow() >= 0)
 
     def append_rows(self, entries):
         first = self.table.rowCount()
@@ -86,13 +92,14 @@ class SceneChecklist(QDialog):
         for entry in entries:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            check = QTableWidgetItem()
-            check.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
-            check.setCheckState(Qt.Checked if entry.checked else Qt.Unchecked)
-            check.setData(Qt.UserRole, entry.original)
-            self.table.setItem(row, 0, check)
+            status = QComboBox()
+            status.addItems(scenes.STATES)
+            status.setCurrentText(entry.status)
+            status.currentIndexChanged.connect(self.changed)
+            self.table.setCellWidget(row, 0, status)
             for col, text in enumerate((entry.label, scenes.stamp(entry.start), scenes.stamp(entry.end)), 1):
                 self.table.setItem(row, col, QTableWidgetItem(text))
+            self.table.item(row, 1).setData(Qt.UserRole, entry.original)
         self.table.blockSignals(False)
         if entries:
             self.table.setCurrentCell(first, 1)
@@ -110,13 +117,14 @@ class SceneChecklist(QDialog):
     def selection(self):
         row = self.table.currentRow()
         self.remove.setEnabled(row >= 0)
-        self.original.setPlainText(self.table.item(row, 0).data(Qt.UserRole) if row >= 0 else "")
+        self.jump.setEnabled(row >= 0 and not self.add.isEnabled())
+        self.original.setPlainText(self.table.item(row, 1).data(Qt.UserRole) if row >= 0 else "")
 
     def changed(self):
         self.dirty = True
         total = self.table.rowCount()
-        done = sum(self.table.item(i, 0).checkState() == Qt.Checked for i in range(total))
-        self.count.setText(f"{done} of {total} checked")
+        remaining = sum(self.table.cellWidget(i, 0).currentText() == "Still looking" for i in range(total))
+        self.count.setText(f"{remaining} of {total} still looking")
 
     def remove_row(self):
         row = self.table.currentRow()
@@ -125,16 +133,22 @@ class SceneChecklist(QDialog):
             self.selection()
             self.changed()
 
+    def go_to_scene(self):
+        self.jump_row = self.table.currentRow()
+        self.accept()
+        if not self.result():
+            self.jump_row = None
+
     def accept(self):
         entries = []
         for row in range(self.table.rowCount()):
-            check = self.table.item(row, 0)
+            status = self.table.cellWidget(row, 0).currentText()
             label = self.table.item(row, 1).text().strip()
             try:
                 start = scenes.parse_clock(self.table.item(row, 2).text())
                 end = scenes.parse_clock(self.table.item(row, 3).text())
-                entry = scenes.Scene(label, start, end, check.data(Qt.UserRole),
-                                     check.checkState() == Qt.Checked)
+                original = self.table.item(row, 1).data(Qt.UserRole)
+                entry = scenes.Scene(label, start, end, original, status)
                 entry.validate(self.project.duration)
             except ValueError as exc:
                 self.table.setCurrentCell(row, 1 if not label else 2)
@@ -146,6 +160,7 @@ class SceneChecklist(QDialog):
         except OSError as exc:
             QMessageBox.warning(self, "Cannot save checklist", str(exc))
             return
+        self.entries = entries
         super().accept()
 
     def reject(self):

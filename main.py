@@ -31,6 +31,7 @@ from theme_dialog import ThemeDialog
 from transcript_search import TranscriptSearch
 import scenes
 from scene_dialog import SceneChecklist
+from scene_bar import SceneBar
 
 PREFERENCES = Path(__file__).with_name("playback.local.ini")
 FORMAT = "HH:mm:ss.zzz"
@@ -89,6 +90,7 @@ class Timeline(QWidget):
     position = 0
     selection = (0, 0)
     edits = ()
+    scene_window = None
 
     def __init__(self):
         super().__init__()
@@ -108,6 +110,10 @@ class Timeline(QWidget):
             return 6 + round(width * t / self.duration)
 
         painter.fillRect(6, 14, width, 34, QColor("#333e50"))
+        if self.scene_window:
+            start, end = map(x, self.scene_window)
+            painter.fillRect(start, 14, max(3, end - start), 34, QColor("#405b80"))
+            painter.fillRect(start, 48, max(3, end - start), 3, QColor("#78bcff"))
         for tick in range(41):
             painter.fillRect(6 + round(tick * width / 40), 7, 1,
                              7 if tick % 5 == 0 else 3, QColor("#788699"))
@@ -194,6 +200,8 @@ class Window(QWidget):
             QSize(36, 36), self.devicePixelRatioF()))
         row(root, self.logo, QLabel("Family Video Editor", objectName="title"), None,
             self.mask_words, self.open_button, self.scan, self.visual_button, self.theme_button, self.export)
+        self.scene_bar = SceneBar(self)
+        root.addWidget(self.scene_bar)
         self.body = QWidget()
         root.addWidget(self.body, 1)
         split = QHBoxLayout(self.body)
@@ -428,8 +436,14 @@ class Window(QWidget):
             QMessageBox.warning(self, "Cannot open checklist", str(exc))
             return
         dialog = SceneChecklist(self, entries)
+        if self.scene_bar.entries and entries:
+            dialog.table.setCurrentCell(min(self.scene_bar.index, len(entries)-1), 1)
         if dialog.exec():
-            self.status.setText(f"Saved {self.project.source.with_suffix('.scenes.json').name}")
+            if dialog.jump_row is not None:
+                self.scene_bar.begin(dialog.entries, dialog.jump_row)
+            else:
+                self.scene_bar.finish()
+                self.status.setText(f"Saved {self.project.source.with_suffix('.scenes.json').name}")
         dialog.deleteLater()
 
     def open_search(self):
@@ -576,6 +590,7 @@ class Window(QWidget):
         self.pause_playback()
         self.pending_seek = None
         self.shielded = False
+        self.scene_bar.finish()
         self.project = project
         self.search_state = (None, "", False)
         self.search_cues = []
@@ -1202,6 +1217,7 @@ class Window(QWidget):
         self.scan.setEnabled(bool(not active and self.project and self.project.audio))
         self.visual_button.setEnabled(bool(not active and self.project))
         self.theme_button.setEnabled(bool(not active and self.project))
+        self.scene_bar.setEnabled(not active)
         self.body.setEnabled(not active)
         self.export.setEnabled(bool(not active and self.project and self.project.edits))
 
@@ -1466,6 +1482,7 @@ class Window(QWidget):
                 self.benchmark.setEnabled(False)
                 self.find_dialogue.setEnabled(False)
                 self.checklist.setEnabled(False)
+                self.scene_bar.setEnabled(False)
                 self.filtered.hide()
                 self.apply_edits(0)
                 self.status.setText("Preview with current draft and other saved edits" if self.rendering_draft
@@ -1497,6 +1514,7 @@ class Window(QWidget):
             self.benchmark.setEnabled(True)
             self.find_dialogue.setEnabled(True)
             self.checklist.setEnabled(True)
+            self.scene_bar.setEnabled(True)
             self.visual_button.setEnabled(True)
             self.theme_button.setEnabled(True)
             self.back.hide()

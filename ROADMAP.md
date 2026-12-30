@@ -1,6 +1,6 @@
 # Family Video Editor roadmap
 
-**Phase 8 is in progress.** Find dialogue and the scene checklist are available now. Next up is scene navigation in 8C. Further Scan Themes evaluation is on hold.
+**Phase 8 is in progress.** Find dialogue, the checklist and scene navigation are available now. Next up is the thumbnail browser in 8D. Further Scan Themes evaluation is on hold.
 
 Keep everyday editing simple, local and free to run. Put experiments in an optional workbench. Add dependencies when measurements show a benefit worth the installation and maintenance cost.
 
@@ -141,7 +141,9 @@ Help a parent locate scenes they already know they want to check. Keep searches 
 
 ### 8C. Scene navigation
 
-- [ ] Jump to each search window, fit the waveform to it and use existing playback, scrubbing and editing tools. Track Found, Dismissed and Still looking independently of saved edits.
+- [x] Jump to each search window, fit the waveform to it and use existing playback, scrubbing and editing tools. Track Found, Dismissed and Still looking independently of saved edits.
+
+**Check.** Jump to a range and a single timestamp, navigate to an untimed scene, change statuses and reopen the checklist. Confirm that scene navigation leaves saved edits and review decisions unchanged.
 
 ### 8D. Thumbnail browser
 

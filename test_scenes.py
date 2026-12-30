@@ -40,7 +40,7 @@ def test_plain_lines():
 
 def test_independent_storage(tmp_path):
     project = Project(tmp_path / "movie.mp4", 90000, True, [])
-    rows = [scenes.Scene("Unknown", checked=True), scenes.Scene("Opening", 0, 3000)]
+    rows = [scenes.Scene("Unknown", status="Found"), scenes.Scene("Opening", 0, 3000)]
     assert scenes.load(project) == []
     scenes.save(project, rows)
     assert not project.file.exists()
@@ -58,7 +58,7 @@ def test_independent_storage(tmp_path):
 
 def test_checklist_dialog(tmp_path, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from main import QApplication, Window, Qt
+    from main import QApplication, Window
     from scene_dialog import SceneChecklist
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr("main.PREFERENCES", tmp_path / "playback.ini")
@@ -70,7 +70,7 @@ def test_checklist_dialog(tmp_path, monkeypatch):
     assert not dialog.save.isEnabled()
     dialog.add.click()
     assert dialog.table.rowCount() == 3 and dialog.save.isEnabled()
-    dialog.table.item(0, 0).setCheckState(Qt.Checked)
+    dialog.table.cellWidget(0, 0).setCurrentText("Found")
     dialog.table.item(0, 1).setText("New label")
     dialog.table.item(0, 2).setText("00:08")
     dialog.table.setCurrentCell(2, 1)
@@ -79,11 +79,92 @@ def test_checklist_dialog(tmp_path, monkeypatch):
     dialog.save.click()
     assert dialog.result() == dialog.DialogCode.Accepted
     entries = scenes.load(window.project)
-    assert entries == [scenes.Scene("New label", 8000, None, "00:09 Opening", True),
+    assert entries == [scenes.Scene("New label", 8000, None, "00:09 Opening", "Found"),
                        scenes.Scene("Missing", original="Missing")]
     reopened = SceneChecklist(window, entries)
-    assert reopened.table.item(0, 0).checkState() == Qt.Checked
+    assert reopened.table.cellWidget(0, 0).currentText() == "Found"
     assert reopened.table.item(0, 2).text() == "00:00:08"
     assert reopened.original.toPlainText() == "00:09 Opening"
     reopened.close()
     window.close()
+
+
+def test_previous_checklist(tmp_path):
+    project = Project(tmp_path / "movie.mp4", 800000, True, [])
+    from editor import atomic_json
+    atomic_json(project.source.with_suffix(".scenes.json"), dict(
+        version=1, source="movie.mp4", duration=800000,
+        scenes=[dict(label="A", checked=True), dict(label="B", checked=False)]))
+    rows = scenes.load(project)
+    assert [r.status for r in rows] == ["Found", "Still looking"]
+    rows[1].status = "Dismissed"
+    scenes.save(project, rows)
+    assert scenes.load(project) == rows
+    assert scenes.Scene("Point", 120000).window(800000) == (60000, 180000)
+    assert scenes.Scene("Late", 790000).window(800000) == (730000, 800000)
+
+
+def test_scene_navigation(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import subprocess
+    from PySide6.QtCore import QTimer
+    from PySide6.QtTest import QTest
+    from main import QApplication, Window
+    from editor import Edit, Suggestion
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("main.PREFERENCES", tmp_path / "playback.ini")
+    source = tmp_path / "movie.mp4"
+    subprocess.check_call(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                           "color=s=160x90:d=380:r=1", "-f", "lavfi", "-i",
+                           "anullsrc=r=8000:cl=mono:d=380", "-c:v", "libx264", "-c:a", "aac", source])
+    project = Project.open(source)
+    project.save([Edit(500, 1000, "Mute")], [Suggestion("test", 2000, 2500, "hello", "hi")])
+    saved = project.file.read_bytes()
+    entries = [scenes.Scene("Range", 70000, 190000), scenes.Scene("Point", 200000),
+               scenes.Scene("Untimed"), scenes.Scene("Long", 10000, 360000)]
+    scenes.save(project, entries)
+    window = Window()
+    window.show()
+    try:
+        window.load(source)
+        QTest.qWait(150)
+        window.tabs.setCurrentIndex(1)
+        assert window.reviewing
+        QTimer.singleShot(30, lambda: app.activeModalWidget().jump.click())
+        window.checklist.click()
+        bar = window.scene_bar
+        assert bar.isVisible() and not window.reviewing and window.items.currentRow() == -1
+        assert window.player.position() == 70000 and not window.player.isPlaying()
+        assert (window.wave.start, window.wave.length) == (70000, 120000)
+        assert window.track.scene_window == (70000, 190000)
+        bar.mark(1)
+        bar.next.click()
+        assert window.player.position() == 200000 and window.wave.start == 140000
+        window.select(218000, 221000)
+        window.seek(220000)
+        bar.jump.click()
+        assert window.player.position() == 200000
+        assert window.track.selection == (218000, 221000)
+        bar.next.click()
+        assert window.player.position() == 200000 and not bar.jump.isEnabled()
+        assert window.track.scene_window is None
+        bar.mark(2)
+        bar.next.click()
+        assert window.wave.length == 350000 and window.wave.start == 10000
+        assert window.zoom.currentText() == "Scene"
+        for _ in range(100):
+            if window.wave.samples:
+                break
+            QTest.qWait(30)
+        assert 0 < len(window.wave.samples) <= 1200000
+        assert [s.status for s in scenes.load(project)] == [
+            "Found", "Still looking", "Dismissed", "Still looking"]
+        bar.previous.click()
+        assert bar.status.currentText() == "Dismissed"
+        bar.finish()
+        assert window.zoom.currentData() == 12000 and window.zoom.count() == 8
+        assert window.track.scene_window is None and not bar.isVisible()
+        assert project.file.read_bytes() == saved and not window.undo_stack
+    finally:
+        window.close()

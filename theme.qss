@@ -42,7 +42,5 @@ QTextBrowser#guide { font-size: 11pt; padding: 12px 18px; border: none; backgrou
 #sceneChecklist QHeaderView::section {
     padding: 8px; background: #243044; color: #aebcd0; border: none;
 }
-#sceneChecklist QTableWidget::indicator:unchecked {
-    background: #243044; border: 1px solid #75849a; border-radius: 3px;
-}
+#sceneChecklist QTableWidget QComboBox { padding: 4px 10px; }
 #sceneChecklist QTableWidget QLineEdit { padding: 3px; }

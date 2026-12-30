@@ -5,6 +5,7 @@ import re
 
 from editor import atomic_json
 
+STATES = ("Still looking", "Found", "Dismissed")
 BULLET = re.compile(r"^\s*(?:[-*+•–]|\d+[.)])\s+")
 CLOCK = r"\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?"
 TO = r"\s*(?:[-–—]|to|through)\s*~?\s*"
@@ -21,12 +22,19 @@ class Scene:
     start: int | None = None
     end: int | None = None
     original: str = ""
-    checked: bool = False
+    status: str = "Still looking"
+
+    def window(self, duration):
+        if self.start is None:
+            return None
+        if self.end is not None:
+            return self.start, self.end
+        return max(0, self.start - 60000), min(duration, self.start + 60000)
 
     def validate(self, duration):
         if not isinstance(self.label, str) or not self.label.strip():
             raise ValueError("Enter a scene description.")
-        if not isinstance(self.original, str) or type(self.checked) is not bool:
+        if not isinstance(self.original, str) or self.status not in STATES:
             raise ValueError("Invalid checklist entry.")
         for t in (self.start, self.end):
             if t is not None and (type(t) is not int or not 0 <= t <= duration):
@@ -111,9 +119,14 @@ def load(project):
     if not path.exists():
         return []
     data = json.loads(path.read_text(encoding="utf8"))
-    if (data["version"] != 1 or data["source"] != project.source.name
+    if (data["version"] not in (1, 2) or data["source"] != project.source.name
             or data["duration"] != project.duration or not isinstance(data["scenes"], list)):
         raise ValueError("This checklist does not match the movie.")
+    if data["version"] == 1:
+        for item in data["scenes"]:
+            if not isinstance(item, dict) or type(item.get("checked", False)) is not bool:
+                raise ValueError("Invalid checklist entry.")
+            item["status"] = "Found" if item.pop("checked", False) else "Still looking"
     entries = [Scene(**entry) for entry in data["scenes"]]
     for entry in entries:
         entry.validate(project.duration)
@@ -124,5 +137,5 @@ def save(project, entries):
     for entry in entries:
         entry.validate(project.duration)
     atomic_json(project.source.with_suffix(".scenes.json"), dict(
-        version=1, source=project.source.name, duration=project.duration,
+        version=2, source=project.source.name, duration=project.duration,
         scenes=[asdict(entry) for entry in entries]))

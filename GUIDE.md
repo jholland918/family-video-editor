@@ -59,8 +59,16 @@ Open a movie and click **Scene checklist** beside **Find dialogue**. Use it to k
 
 1. Paste one scene per line. Use plain lines or a bulleted or numbered list. If the text contains list markers, only the marked entries are imported so you can paste a response with an introduction.
 2. Click **Add to list** to append the entries. Select a row to see the original line below it. Check the suggested times against your own copy.
-3. Double-click a scene label, Start or End to change it. Leave both times blank for an untimed item, or enter just Start for a single timestamp. Check **Done** as you work through the list.
-4. Click **Save checklist** to keep changes. **Cancel** lets you discard changes. The checklist has no effect on edits, Review or exported video.
+3. Double-click a scene label, Start or End to change it. Leave both times blank for an untimed item, or enter just Start for a single timestamp.
+4. Select a row and click **Save and go to scene** to start navigating. **Save checklist** saves and closes without jumping. **Cancel** lets you discard changes.
+
+**Navigating scenes**
+
+- Use **Previous**, **Next** or the scene dropdown above the movie. A blue marker on the movie timeline shows the search window. For a single timestamp the player pauses there and shows up to a minute on each side. A range starts at its first timestamp. The waveform fits the range, with a temporary **Scene** zoom for ranges longer than five minutes.
+- An untimed scene leaves the playhead in place. Press **Ctrl+F** to search dialogue or scrub the movie timeline.
+- Press **Space** to play or use fast-forward. Playback continues past the search window. **Go back to scene** returns to the timestamp and fits the waveform again. **Close** removes the bar and restores the previous Audio detail setting.
+- Switching scenes opens **Edits** with a fresh selection. Save any draft before switching. Drag on the waveform and use **Add edit** as usual. Navigation leaves saved edits and Review decisions alone.
+- Choose **Found**, **Dismissed** or **Still looking**. Changes in the navigation bar save immediately. Changes in the checklist dialog save with the checklist. All scenes remain available, including dismissed ones. Existing checked items open as Found.
 
 **Examples**
 
@@ -214,7 +222,7 @@ Adding, updating, removing, approving or rejecting saves immediately. In Review,
 **To resume or move a project**, keep these files together with their original names. Open the MP4 to continue.
 
 - **Movie.mp4** is the original video.
-- **Movie.scenes.json** holds your private scene checklist, original pasted lines and checkmarks.
+- **Movie.scenes.json** holds your private scene checklist, original pasted lines and scene statuses.
 - **Movie.family.json** holds saved edits, review decisions and pending suggestions.
 - **Movie.transcript.json** caches small.en dialogue. Other models have their own files, such as **Movie.medium.en.transcript.json**.
 - **Movie.2fps.visual.json** stores scores at two samples per second. Other rates use separate files. The older **Movie.visual.json** remains readable.
